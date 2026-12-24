@@ -1,0 +1,19 @@
+[project]
+name = "curtailment-silicon"
+version = "1.0.0"
+description = "CAISO Renewable Curtailment Accounting, Hirth (2013) Value-Factor Cannibalization & 1,024-Design Fused Battery Capture Recovery in Raw ARM64 NEON"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.9"
+authors = [{ name = "Md Deluair Hossen", email = "deluair@users.noreply.github.com" }]
+
+[tool.ruff]
+target-version = "py39"
+line-length = 110
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W"]
+ignore = ["E501"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

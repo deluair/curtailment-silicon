@@ -1,0 +1,324 @@
+{
+  "schema_version": 1,
+  "binary_format": "CURT0001",
+  "fetched_utc": "2026-12-24T15:35:29Z",
+  "upstream_sources": {
+    "caiso_prod_curt_2024": {
+      "url": "https://www.caiso.com/documents/production-and-curtailments-data-2024.xlsx",
+      "bytes": 22596818,
+      "sha256": "82ee1deb136bbd63e36a0771db377e8ba298d676dcf301ea8a7b032af17578a4",
+      "last_modified": "Wed, 22 Jan 2025 19:26:14 GMT"
+    },
+    "caiso_prod_curt_2025": {
+      "url": "https://www.caiso.com/documents/production-and-curtailments-data-2025.xlsx",
+      "bytes": 21271763,
+      "sha256": "dbaaf8a3ca69bd56c64f91c421febd57ace6ec0897780730e207730c02a96c46",
+      "last_modified": "Wed, 07 Jan 2026 18:50:30 GMT"
+    },
+    "caiso_curt_monthly": {
+      "url": "https://www.caiso.com/content/charts/curtailments-monthly.csv",
+      "bytes": 2689,
+      "sha256": "1eb99e7d10914efd09f4ffc121cbf918b79cb525f95caa7d95ccba3ce4842e03",
+      "last_modified": "Fri, 18 Dec 2026 20:02:08 GMT"
+    },
+    "eia930_2025": {
+      "eia930_2025_h1": {
+        "url": "https://www.eia.gov/electricity/gridmonitor/sixMonthFiles/EIA930_BALANCE_2025_Jan_Jun.csv",
+        "bytes": 47565054,
+        "sha256": "fac4bb991dfa1dab3b4b35300ccab54ac99be13a40ce91954db8ddafb2816242",
+        "last_modified": "Wed, 23 Dec 2026 15:43:35 GMT"
+      },
+      "eia930_2025_h2": {
+        "url": "https://www.eia.gov/electricity/gridmonitor/sixMonthFiles/EIA930_BALANCE_2025_Jul_Dec.csv",
+        "bytes": 48256021,
+        "sha256": "1146158b972439db7c7f4cc7d0491e07644ddbf244d03b8ecb44cb2c833d10f1",
+        "last_modified": "Wed, 23 Dec 2026 15:43:41 GMT"
+      }
+    },
+    "caiso_oasis_sp15_dam_2024": [
+      {
+        "year": 2024,
+        "span": "2024-01-01..2024-01-26",
+        "bytes": 33000,
+        "sha256": "a57270a0e91c125226dc611ea740204892b0c4150e8e3a92bb5f65c264907461"
+      },
+      {
+        "year": 2024,
+        "span": "2024-01-26..2024-02-20",
+        "bytes": 32606,
+        "sha256": "3f066af63d640058f12efd5d1f89eda8930f9714fdba6e53a5411cc69e6c4488"
+      },
+      {
+        "year": 2024,
+        "span": "2024-02-20..2024-03-16",
+        "bytes": 32636,
+        "sha256": "4423e895d49171332dbc652b194d64626031221a7fcd60f2f9cee08fd769f33c"
+      },
+      {
+        "year": 2024,
+        "span": "2024-03-16..2024-04-10",
+        "bytes": 33153,
+        "sha256": "b890ce4de089241af21302122aa60a1e85b6d98fa6d407f40d7ccc0557316fe1"
+      },
+      {
+        "year": 2024,
+        "span": "2024-04-10..2024-05-05",
+        "bytes": 32601,
+        "sha256": "ff45fd6a9510047072d67f945ac18c49076d97482bf696d892d7dda89aea82dd"
+      },
+      {
+        "year": 2024,
+        "span": "2024-05-05..2024-05-30",
+        "bytes": 32863,
+        "sha256": "b1f8bb4edec6a83361f5deba57f74b9779cf2db5d339cd0f9c16087b59bc5d82"
+      },
+      {
+        "year": 2024,
+        "span": "2024-05-30..2024-06-24",
+        "bytes": 32720,
+        "sha256": "76fe92489995ca50b7e8a80a2b7eb414c3d6065b215e0a304b19fc97e25a5b77"
+      },
+      {
+        "year": 2024,
+        "span": "2024-06-24..2024-07-19",
+        "bytes": 32820,
+        "sha256": "253ef7ab6d3c29ea21201e719a093b34d06acacb513c6c70f3204bb9cc6095da"
+      },
+      {
+        "year": 2024,
+        "span": "2024-07-19..2024-08-13",
+        "bytes": 32697,
+        "sha256": "f07ffdc9739989d549205d00de42340605626546597ff07dd324fede67bba7f9"
+      },
+      {
+        "year": 2024,
+        "span": "2024-08-13..2024-09-07",
+        "bytes": 32155,
+        "sha256": "6c90947f058a0bb6e804cc5c8e3668d784f9a8cbfce6faa362d446944bdbbf76"
+      },
+      {
+        "year": 2024,
+        "span": "2024-09-07..2024-10-02",
+        "bytes": 32228,
+        "sha256": "7616fbd5cb59df7b5273ab00c19fe7f84cd598883482fa61c338440d9cb173e1"
+      },
+      {
+        "year": 2024,
+        "span": "2024-10-02..2024-10-27",
+        "bytes": 32545,
+        "sha256": "047c68a005cf5e2ded7631747abfa845fb0233c40470c8a6f56f20decac1c703"
+      },
+      {
+        "year": 2024,
+        "span": "2024-10-27..2024-11-21",
+        "bytes": 32272,
+        "sha256": "7247893fdca000cdbf4d47c85ec824966cc79e3cf5e13d99ae73eb6b02798b72"
+      },
+      {
+        "year": 2024,
+        "span": "2024-11-21..2024-12-16",
+        "bytes": 32558,
+        "sha256": "bfb8f0d5a506d4b167f7ad7cdc8aa0001507a4808f1ae967459428613dd881a5"
+      },
+      {
+        "year": 2024,
+        "span": "2024-12-16..2025-01-01",
+        "bytes": 21652,
+        "sha256": "e82776820272ec99fc0364dc7a1e4c67e91099df2456bb6e2b4c0af3ce68eed1"
+      }
+    ],
+    "caiso_oasis_sp15_dam_2025_jan_may": [
+      {
+        "year": 2025,
+        "span": "2025-01-01..2025-01-26",
+        "bytes": 32988,
+        "sha256": "3a0529601c67a13037a0b26af07239f52e967ee92c514a17d23b47a35e3d561b"
+      },
+      {
+        "year": 2025,
+        "span": "2025-01-26..2025-02-20",
+        "bytes": 33182,
+        "sha256": "6e715bb40d9829b2128186c0ff8c985f170064c6214248f935b15b0c45f534ac"
+      },
+      {
+        "year": 2025,
+        "span": "2025-02-20..2025-03-17",
+        "bytes": 33242,
+        "sha256": "7aac8573b81279e7711b452ba6aac262305f890d62efb0851356c1580dc114f4"
+      },
+      {
+        "year": 2025,
+        "span": "2025-03-17..2025-04-11",
+        "bytes": 33237,
+        "sha256": "5c195e33bcf8497474ad1fc5da0d130c2ad32da94e406b308f413547195d60c8"
+      },
+      {
+        "year": 2025,
+        "span": "2025-04-11..2025-05-06",
+        "bytes": 32918,
+        "sha256": "9dcaa11977db8a20f6b73320dc8f6cf4e6edc40082330504ed140befdc025de0"
+      },
+      {
+        "year": 2025,
+        "span": "2025-05-06..2025-05-31",
+        "bytes": 32713,
+        "sha256": "004397a117df6714c72800977749f9b4b81c11a9cd2ea064af7f8500963864b2"
+      },
+      {
+        "year": 2025,
+        "span": "2025-05-31..2025-06-01",
+        "bytes": 4156,
+        "sha256": "24f5907890c12e00f492077cdaacb999ff913aa64ec8039ff610d11d41f760db"
+      }
+    ]
+  },
+  "panel_summaries": {
+    "caiso_2024": {
+      "hours": 8784,
+      "prod_5min_rows": 105408,
+      "curt_5min_rows": 51857,
+      "interpolated_dst_prod_hours": 1,
+      "reason_interval_counts": {
+        "Local": 40355,
+        "System": 11502
+      },
+      "solar_curt_mwh": 3192599.942,
+      "wind_curt_mwh": 230776.645,
+      "total_curt_mwh": 3423376.587,
+      "local_curt_mwh": 3152254.859,
+      "system_curt_mwh": 271121.727,
+      "interpolated_dst_lmp_hours": 1
+    },
+    "caiso_2025_spring": {
+      "hours": 3624,
+      "prod_5min_rows": 43476,
+      "curt_5min_rows": 25848,
+      "interpolated_dst_prod_hours": 1,
+      "reason_interval_counts": {
+        "Local": 20712,
+        "System": 5136
+      },
+      "solar_curt_mwh": 2521322.514,
+      "wind_curt_mwh": 220348.131,
+      "total_curt_mwh": 2741670.645,
+      "local_curt_mwh": 2190290.572,
+      "system_curt_mwh": 551380.073,
+      "interpolated_dst_lmp_hours": 1
+    },
+    "eia930_2025_ciso": {
+      "interpolated_hours": {
+        "demand_mw": 0,
+        "solar_mw": 0,
+        "wind_mw": 0,
+        "battery_mw": 0
+      },
+      "battery_charge_twh": 13.0193,
+      "battery_discharge_twh": 11.2625,
+      "battery_peak_discharge_mw": 9745.0,
+      "battery_peak_charge_mw": 8504.0,
+      "solar_twh": 49.8032,
+      "wind_twh": 19.8142,
+      "demand_twh": 223.9331
+    }
+  },
+  "grids": {
+    "n_vre_scenarios": 64,
+    "n_battery_designs": 1024,
+    "solar_scales": [
+      0.5,
+      0.75,
+      1.0,
+      1.25,
+      1.5,
+      2.0,
+      2.5,
+      3.0
+    ],
+    "wind_scales": [
+      0.5,
+      0.75,
+      1.0,
+      1.25,
+      1.5,
+      2.0,
+      2.5,
+      3.0
+    ],
+    "battery_pmax_mw": [
+      500.0,
+      1000.0,
+      2000.0,
+      3000.0,
+      4000.0,
+      6000.0,
+      8000.0,
+      12000.0
+    ],
+    "battery_durations_h": [
+      1.0,
+      2.0,
+      3.0,
+      4.0,
+      6.0,
+      8.0,
+      10.0,
+      12.0
+    ],
+    "battery_rte": [
+      0.75,
+      0.85,
+      0.9,
+      0.95
+    ],
+    "battery_theta_quantiles": [
+      0.5,
+      0.65,
+      0.75,
+      0.85
+    ],
+    "battery_theta_mw_2024": [
+      18430.3296,
+      20579.0185,
+      22085.626,
+      24047.1422
+    ]
+  },
+  "files": {
+    "data/battery_design_grid.csv": {
+      "bytes": 74878,
+      "sha256": "78a5c5841968b7f63b4814c92d6eeb541255e5228efdd8f1e600bb93daa189b2"
+    },
+    "data/caiso_2024.bin": {
+      "bytes": 744832,
+      "sha256": "1d2b42c43aee129380410cc402357bffea3bf8c138862e3f4249257d33811043"
+    },
+    "data/caiso_2024_hourly.csv": {
+      "bytes": 753536,
+      "sha256": "d17cb330ad48b6bd5c9c1e4c54376040e7f43ff4d330453779c705a9a37a3028"
+    },
+    "data/caiso_2024_sysonly.bin": {
+      "bytes": 744832,
+      "sha256": "83dbb2eb25130027aaf401205d7f1ed763b398a59919f3d195c617d6689efea0"
+    },
+    "data/caiso_2025_eia930_hourly.csv": {
+      "bytes": 362798,
+      "sha256": "9d62f3c36313021655b77adb4e3e8cea2e210dee8e363d92725baa7fe0b6bd36"
+    },
+    "data/caiso_2025_spring.bin": {
+      "bytes": 332032,
+      "sha256": "d64501cb4f84411d3a52a4dffa8957a082e221e0ee69d1e7113c8d8ea7e0d117"
+    },
+    "data/caiso_2025_spring_hourly.csv": {
+      "bytes": 325565,
+      "sha256": "5caffebca777b5dc11af76a70ace1463372414b0b78bb3c5c31b181f54f64523"
+    },
+    "data/caiso_curtailments_monthly.csv": {
+      "bytes": 2534,
+      "sha256": "da1e3f2db8e2ac12336b4e3960a04f892af298807ee2debd1c806f093be23905"
+    },
+    "data/vre_scenario_grid.csv": {
+      "bytes": 761,
+      "sha256": "190a8c2e76a227df6d02cbdd12e0888a5943168610624012946bdf03b65841e7"
+    }
+  }
+}

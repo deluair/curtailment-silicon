@@ -1,0 +1,1154 @@
+{
+  "schema_version": 1,
+  "hardware": {
+    "cpu": "Apple M5",
+    "arch": "arm64",
+    "os": "macOS 27.3.1",
+    "compiler": "Apple clang version 21.0.0 (clang-2100.5.3.3)",
+    "cntfrq_hz": 24000000
+  },
+  "binaries": {
+    "arm64": {
+      "path": "dist/curtailment_arm64",
+      "total_bytes": 16638,
+      "code_bytes": 7648,
+      "rodata_bytes": 104,
+      "instruction_count": 1912,
+      "neon_2d_count": 223,
+      "sha256": "9d0cc2acdfb85ca4311efba7617a05c8b456ca11737df5aa890fdb090690c026"
+    },
+    "neon_c": {
+      "path": "build/curtailment_c_simd",
+      "total_bytes": 34336,
+      "sha256": "aec759e031b07e389a41c74cb89d0aa03d4041aac27f51a69a34614ad6f50bc9"
+    },
+    "scalar_c": {
+      "path": "build/curtailment_c",
+      "total_bytes": 34336,
+      "sha256": "7e58941f813c2f7ff7e3ed86ff0bba0d5c065563c7d4f19ddced216261ebeab9"
+    }
+  },
+  "parity": {
+    "caiso_2024_vs_oracle_max_rel_err": 1.0822761699527163e-14,
+    "caiso_2024_vs_oracle_class": "A",
+    "caiso_2025_vs_oracle_max_rel_err": 4.406914230216162e-15,
+    "caiso_2025_vs_oracle_class": "A",
+    "arm64_vs_neon_c_max_rel_err": 1.7230975863721032e-14,
+    "arm64_vs_neon_c_class": "A",
+    "arm64_vs_scalar_c_max_rel_err": 7.974666515441066e-15,
+    "arm64_vs_scalar_c_class": "A"
+  },
+  "benchmarks": {
+    "caiso_2024_full_year": {
+      "workload": {
+        "n_hours": 8784,
+        "n_scen": 64,
+        "n_batt": 1024,
+        "battery_hours": 8994816
+      },
+      "native": {
+        "arm64": {
+          "median_ms": 3.3495,
+          "mean_ms": 3.3485,
+          "stdev_ms": 0.0092,
+          "min_ms": 3.3265,
+          "max_ms": 3.3655,
+          "wall_median_ms": 5.1672,
+          "overhead_median_ms": 1.8168,
+          "cntfrq_hz": 24000000,
+          "reps": 15,
+          "trials_ms": [
+            3.3447,
+            3.3447,
+            3.3624,
+            3.3443,
+            3.3655,
+            3.3522,
+            3.352,
+            3.3387,
+            3.3516,
+            3.3512,
+            3.3442,
+            3.3495,
+            3.3494,
+            3.3265,
+            3.3505
+          ]
+        },
+        "neon_c": {
+          "median_ms": 7.1031,
+          "mean_ms": 7.102,
+          "stdev_ms": 0.0083,
+          "min_ms": 7.0887,
+          "max_ms": 7.1169,
+          "wall_median_ms": 8.8302,
+          "overhead_median_ms": 1.7332,
+          "cntfrq_hz": 1000000000,
+          "reps": 15,
+          "trials_ms": [
+            7.1044,
+            7.105,
+            7.1141,
+            7.0892,
+            7.1031,
+            7.1048,
+            7.1026,
+            7.0964,
+            7.1089,
+            7.0969,
+            7.1055,
+            7.1023,
+            7.0912,
+            7.0887,
+            7.1169
+          ]
+        },
+        "scalar_c": {
+          "median_ms": 39.6391,
+          "mean_ms": 39.6669,
+          "stdev_ms": 0.0766,
+          "min_ms": 39.586,
+          "max_ms": 39.9139,
+          "wall_median_ms": 41.3953,
+          "overhead_median_ms": 1.7531,
+          "cntfrq_hz": 1000000000,
+          "reps": 15,
+          "trials_ms": [
+            39.6254,
+            39.6391,
+            39.6615,
+            39.6281,
+            39.7062,
+            39.9139,
+            39.6992,
+            39.6228,
+            39.6083,
+            39.6391,
+            39.6779,
+            39.6322,
+            39.6794,
+            39.6849,
+            39.586
+          ]
+        }
+      },
+      "numpy_vectorized": {
+        "median_ms": 40.128,
+        "reps": 5,
+        "trials_ms": [
+          40.984,
+          39.937,
+          40.128,
+          40.131,
+          40.044
+        ]
+      },
+      "python_per_design": {
+        "sample_designs": 32,
+        "sample_ms": 19.46,
+        "extrapolated_full_1024_ms": 622.63
+      },
+      "speedups": {
+        "arm64_vs_neon_c": 2.12,
+        "arm64_vs_scalar_c": 11.83,
+        "arm64_vs_numpy": 11.98,
+        "arm64_vs_python_loop": 185.9
+      },
+      "throughput_m_battery_hours_per_sec": {
+        "arm64": 2685.4,
+        "neon_c": 1266.3,
+        "scalar_c": 226.9
+      }
+    },
+    "caiso_2025_spring": {
+      "workload": {
+        "n_hours": 3624,
+        "n_scen": 64,
+        "n_batt": 1024,
+        "battery_hours": 3710976
+      },
+      "native": {
+        "arm64": {
+          "median_ms": 1.366,
+          "mean_ms": 1.3673,
+          "stdev_ms": 0.0079,
+          "min_ms": 1.3564,
+          "max_ms": 1.3836,
+          "wall_median_ms": 3.1365,
+          "overhead_median_ms": 1.7673,
+          "cntfrq_hz": 24000000,
+          "reps": 15,
+          "trials_ms": [
+            1.3766,
+            1.3636,
+            1.3836,
+            1.3674,
+            1.3564,
+            1.3717,
+            1.366,
+            1.3577,
+            1.3648,
+            1.3796,
+            1.3678,
+            1.3647,
+            1.3601,
+            1.3601,
+            1.37
+          ]
+        },
+        "neon_c": {
+          "median_ms": 3.0103,
+          "mean_ms": 3.0144,
+          "stdev_ms": 0.014,
+          "min_ms": 2.9987,
+          "max_ms": 3.0482,
+          "wall_median_ms": 4.6636,
+          "overhead_median_ms": 1.6378,
+          "cntfrq_hz": 1000000000,
+          "reps": 15,
+          "trials_ms": [
+            3.0283,
+            3.0103,
+            3.0005,
+            2.9987,
+            3.0087,
+            3.0238,
+            3.0002,
+            3.0201,
+            3.0007,
+            3.0105,
+            3.0035,
+            3.0101,
+            3.0269,
+            3.025,
+            3.0482
+          ]
+        },
+        "scalar_c": {
+          "median_ms": 16.3375,
+          "mean_ms": 16.3391,
+          "stdev_ms": 0.0154,
+          "min_ms": 16.3096,
+          "max_ms": 16.3659,
+          "wall_median_ms": 17.9981,
+          "overhead_median_ms": 1.6771,
+          "cntfrq_hz": 1000000000,
+          "reps": 15,
+          "trials_ms": [
+            16.3375,
+            16.3383,
+            16.3234,
+            16.3335,
+            16.3418,
+            16.3371,
+            16.3338,
+            16.3096,
+            16.3632,
+            16.321,
+            16.3659,
+            16.3356,
+            16.3608,
+            16.3404,
+            16.344
+          ]
+        }
+      },
+      "numpy_vectorized": {
+        "median_ms": 16.903,
+        "reps": 5,
+        "trials_ms": [
+          16.986,
+          16.903,
+          16.859,
+          17.04,
+          16.863
+        ]
+      },
+      "python_per_design": {
+        "sample_designs": 32,
+        "sample_ms": 8.03,
+        "extrapolated_full_1024_ms": 257.03
+      },
+      "speedups": {
+        "arm64_vs_neon_c": 2.2,
+        "arm64_vs_scalar_c": 11.96,
+        "arm64_vs_numpy": 12.37,
+        "arm64_vs_python_loop": 188.2
+      }
+    }
+  },
+  "empirical": {
+    "caiso_2024_summary": {
+      "total_load_mwh": 225003965.402599,
+      "total_solar_gen_mwh": 50882378.181,
+      "total_wind_gen_mwh": 22312720.927,
+      "total_solar_curt_mwh": 3192599.9412,
+      "total_wind_curt_mwh": 230776.6432,
+      "total_curt_mwh": 3423376.5844,
+      "total_local_curt_mwh": 3152254.8581,
+      "total_system_curt_mwh": 271121.727,
+      "solar_curt_rate": 0.05904,
+      "wind_curt_rate": 0.010237,
+      "total_curt_rate": 0.044681,
+      "local_curt_share": 0.920803,
+      "system_curt_share": 0.079197,
+      "baseload_price_usd": 32.67758,
+      "solar_capture_price_usd": 12.180989,
+      "wind_capture_price_usd": 31.673995,
+      "solar_value_factor": 0.372763,
+      "wind_value_factor": 0.969288,
+      "curt_val_net_usd": -53245837.346907,
+      "curt_val_pos_usd": 15426968.908836,
+      "curt_val_neg_usd": -68672806.255743,
+      "curt_mwh_at_neg_price": 2665001.4744,
+      "curt_mwh_at_pos_price": 758375.11,
+      "neg_price_hours": 1169.0,
+      "curt_hours": 4170.0,
+      "obs_peak_net_load_mw": 41809.2529,
+      "obs_min_net_load_mw": -1392.0701,
+      "obs_max_ramp_3h_mw": 20177.8341,
+      "ols_price_slope_usd_per_mw": 0.00332,
+      "ols_price_r2": 0.54451,
+      "batt_obs_charge_mwh": 0.0,
+      "batt_obs_discharge_mwh": 0.0,
+      "batt_obs_charge_price_usd": 0.0,
+      "batt_obs_discharge_price_usd": 0.0,
+      "batt_obs_peak_discharge_mw": 0.0,
+      "batt_obs_peak_charge_mw": 0.0,
+      "total_eff_curt_mwh": 3423376.5851,
+      "reserved_37": 0.0,
+      "reserved_38": 0.0,
+      "reserved_39": 0.0
+    },
+    "caiso_2025_spring_summary": {
+      "total_load_mwh": 85075058.8965,
+      "total_solar_gen_mwh": 21949711.6427,
+      "total_wind_gen_mwh": 9949115.0323,
+      "total_solar_curt_mwh": 2521322.5149,
+      "total_wind_curt_mwh": 220348.13,
+      "total_curt_mwh": 2741670.6449,
+      "total_local_curt_mwh": 2190290.5718,
+      "total_system_curt_mwh": 551380.0722,
+      "solar_curt_rate": 0.103033,
+      "wind_curt_rate": 0.021668,
+      "total_curt_rate": 0.079146,
+      "local_curt_share": 0.798889,
+      "system_curt_share": 0.201111,
+      "baseload_price_usd": 27.359034,
+      "solar_capture_price_usd": 2.110531,
+      "wind_capture_price_usd": 26.606521,
+      "solar_value_factor": 0.077142,
+      "wind_value_factor": 0.972495,
+      "curt_val_net_usd": -34739562.081302,
+      "curt_val_pos_usd": 6108918.396913,
+      "curt_val_neg_usd": -40848480.478215,
+      "curt_mwh_at_neg_price": 2374047.3437,
+      "curt_mwh_at_pos_price": 367623.3012,
+      "neg_price_hours": 797.0,
+      "curt_hours": 2062.0,
+      "obs_peak_net_load_mw": 32776.1906,
+      "obs_min_net_load_mw": -794.4032,
+      "obs_max_ramp_3h_mw": 21506.1606,
+      "ols_price_slope_usd_per_mw": 0.003279,
+      "ols_price_r2": 0.827722,
+      "batt_obs_charge_mwh": 4897215.0,
+      "batt_obs_discharge_mwh": 4253022.0,
+      "batt_obs_charge_price_usd": -1.339325,
+      "batt_obs_discharge_price_usd": 45.831162,
+      "batt_obs_peak_discharge_mw": 8819.0,
+      "batt_obs_peak_charge_mw": 7437.0,
+      "total_eff_curt_mwh": 2741670.644,
+      "reserved_37": 0.0,
+      "reserved_38": 0.0,
+      "reserved_39": 0.0
+    },
+    "caiso_2024_diurnal": [
+      [
+        10358.5888,
+        1098223.3264,
+        0.0,
+        855.0234,
+        20794.0807,
+        40.983,
+        0.0,
+        366.0
+      ],
+      [
+        10023.2505,
+        1076384.1346,
+        0.0,
+        1382.9943,
+        19934.987,
+        39.4466,
+        0.0,
+        366.0
+      ],
+      [
+        9745.5335,
+        1050024.6237,
+        0.0,
+        1344.3197,
+        19319.0598,
+        38.4556,
+        0.0,
+        366.0
+      ],
+      [
+        8977.9935,
+        1015829.1655,
+        0.0,
+        1106.6116,
+        19026.8879,
+        38.1529,
+        0.0,
+        366.0
+      ],
+      [
+        8128.3122,
+        973513.0256,
+        0.0,
+        864.0555,
+        19139.7764,
+        39.2585,
+        0.0,
+        366.0
+      ],
+      [
+        11714.6351,
+        926532.1477,
+        0.7641,
+        905.5749,
+        19947.6022,
+        43.0881,
+        0.0,
+        366.0
+      ],
+      [
+        388484.8299,
+        867811.8819,
+        2441.414,
+        1426.0923,
+        20375.6495,
+        45.1334,
+        0.0,
+        366.0
+      ],
+      [
+        2245130.5766,
+        788179.6226,
+        57346.6387,
+        6021.4511,
+        16949.6015,
+        33.8633,
+        0.0,
+        366.0
+      ],
+      [
+        4316276.3935,
+        725201.8759,
+        199568.6882,
+        12717.994,
+        12609.5518,
+        16.551,
+        0.0,
+        366.0
+      ],
+      [
+        5099665.0766,
+        683523.0341,
+        304977.6788,
+        14613.744,
+        10589.2503,
+        9.3108,
+        0.0,
+        366.0
+      ],
+      [
+        5360995.6247,
+        658512.2011,
+        337256.4607,
+        17824.9017,
+        9595.9006,
+        7.4389,
+        0.0,
+        366.0
+      ],
+      [
+        5427136.4481,
+        662898.3453,
+        350373.2388,
+        19681.7715,
+        9068.7472,
+        6.5944,
+        0.0,
+        366.0
+      ],
+      [
+        5407899.1643,
+        698099.8873,
+        362618.8879,
+        21671.7772,
+        8827.9797,
+        5.8958,
+        0.0,
+        366.0
+      ],
+      [
+        5317802.6721,
+        747573.9943,
+        396502.065,
+        25385.7422,
+        8979.6661,
+        6.0041,
+        0.0,
+        366.0
+      ],
+      [
+        5104216.0586,
+        808411.8879,
+        433632.5292,
+        30355.131,
+        9633.3634,
+        8.1583,
+        0.0,
+        366.0
+      ],
+      [
+        4556544.8296,
+        876432.6668,
+        372311.144,
+        29170.3171,
+        11412.0857,
+        16.4828,
+        0.0,
+        366.0
+      ],
+      [
+        3613528.0995,
+        947083.6514,
+        255190.9387,
+        24523.4224,
+        14905.6688,
+        28.2276,
+        0.0,
+        366.0
+      ],
+      [
+        2586893.0802,
+        1014031.9581,
+        107770.2348,
+        11936.0251,
+        19006.5304,
+        40.9603,
+        0.0,
+        366.0
+      ],
+      [
+        1175950.601,
+        1070142.1956,
+        12006.1673,
+        2580.7501,
+        23322.2396,
+        56.5683,
+        0.0,
+        366.0
+      ],
+      [
+        178100.4823,
+        1102396.4294,
+        602.6068,
+        1168.9767,
+        25896.1782,
+        66.2446,
+        0.0,
+        366.0
+      ],
+      [
+        13190.2204,
+        1130577.1391,
+        0.4842,
+        1567.2327,
+        25715.1919,
+        56.4741,
+        0.0,
+        366.0
+      ],
+      [
+        10711.449,
+        1140803.8322,
+        0.0,
+        1522.1098,
+        24814.3853,
+        51.306,
+        0.0,
+        366.0
+      ],
+      [
+        10582.0611,
+        1131527.7144,
+        0.0,
+        1532.4198,
+        23210.7212,
+        46.5355,
+        0.0,
+        366.0
+      ],
+      [
+        10322.1999,
+        1119006.1861,
+        0.0,
+        618.2051,
+        21703.2181,
+        43.1282,
+        0.0,
+        366.0
+      ]
+    ],
+    "caiso_2024_seasonal": [
+      [
+        2311389.621,
+        1487049.0064,
+        95504.9108,
+        5515.1906,
+        100777.6904,
+        242.4106,
+        3693379.2312,
+        0.0
+      ],
+      [
+        2705347.0263,
+        1462846.3447,
+        213625.7267,
+        15263.3459,
+        215584.7383,
+        13304.3353,
+        -2030365.0164,
+        180357.1781
+      ],
+      [
+        3483483.4657,
+        2101822.4358,
+        675588.2436,
+        54677.1534,
+        714480.927,
+        15784.4713,
+        -18866094.3567,
+        684651.7509
+      ],
+      [
+        4523615.8844,
+        2081944.9128,
+        797801.5618,
+        41781.08,
+        813180.9687,
+        26401.6736,
+        -27005250.6738,
+        809004.5702
+      ],
+      [
+        5563227.0868,
+        2738088.5443,
+        638130.6939,
+        57244.154,
+        583603.103,
+        111771.7449,
+        -15485231.8171,
+        663956.2912
+      ],
+      [
+        5895827.7318,
+        2510331.4997,
+        219203.1126,
+        27425.3778,
+        176757.7756,
+        69870.7148,
+        -1456366.4103,
+        147354.5684
+      ],
+      [
+        5728829.4952,
+        1917172.4054,
+        62500.6826,
+        5147.0213,
+        50381.0688,
+        17266.6348,
+        2245413.9041,
+        0.0
+      ],
+      [
+        5636954.9693,
+        1999671.0359,
+        70809.3064,
+        760.1104,
+        65542.3338,
+        6027.0823,
+        1631453.898,
+        9752.2713
+      ],
+      [
+        5005624.8558,
+        1609335.5891,
+        118410.6256,
+        2277.6639,
+        113573.2369,
+        7115.0522,
+        1154989.9411,
+        45904.7613
+      ],
+      [
+        4209316.7759,
+        1512137.4861,
+        142376.0341,
+        9526.0033,
+        150334.9574,
+        1567.0802,
+        2367845.2087,
+        30857.4078
+      ],
+      [
+        3114018.2142,
+        1523229.0762,
+        142083.4975,
+        5328.3742,
+        147034.8309,
+        377.0406,
+        56464.2954,
+        89545.5561
+      ],
+      [
+        2704743.0546,
+        1369092.5906,
+        16565.5456,
+        5831.1684,
+        21003.2273,
+        1393.4864,
+        447924.4488,
+        3617.1191
+      ]
+    ],
+    "caiso_annual_curtailment_history": {
+      "2015": {
+        "months": 12,
+        "total_mwh": 187722.0,
+        "peak_month_mwh": 41140.0
+      },
+      "2016": {
+        "months": 12,
+        "total_mwh": 308421.0,
+        "peak_month_mwh": 45763.0
+      },
+      "2017": {
+        "months": 12,
+        "total_mwh": 401493.0,
+        "peak_month_mwh": 85760.0
+      },
+      "2018": {
+        "months": 12,
+        "total_mwh": 461054.0,
+        "peak_month_mwh": 94778.0
+      },
+      "2019": {
+        "months": 12,
+        "total_mwh": 961343.0,
+        "peak_month_mwh": 223195.0
+      },
+      "2020": {
+        "months": 12,
+        "total_mwh": 1587497.0,
+        "peak_month_mwh": 318444.0
+      },
+      "2021": {
+        "months": 12,
+        "total_mwh": 1504840.0,
+        "peak_month_mwh": 341959.0
+      },
+      "2022": {
+        "months": 12,
+        "total_mwh": 2449247.0,
+        "peak_month_mwh": 596175.0
+      },
+      "2023": {
+        "months": 12,
+        "total_mwh": 2659527.0,
+        "peak_month_mwh": 702883.0
+      },
+      "2024": {
+        "months": 12,
+        "total_mwh": 3423376.0,
+        "peak_month_mwh": 839582.0
+      },
+      "2025": {
+        "months": 12,
+        "total_mwh": 3766065.0,
+        "peak_month_mwh": 919020.0
+      },
+      "2026": {
+        "months": 11,
+        "total_mwh": 5599138.0,
+        "peak_month_mwh": 1460005.0
+      }
+    },
+    "hirth_diagonal_sweep_2024": [
+      {
+        "scale": 0.5,
+        "vre_potential_twh": 38.309,
+        "vre_delivered_twh": 38.309,
+        "surplus_curt_twh": 0.0,
+        "curt_rate_pct": 0.0,
+        "vre_penetration_pct": 17.03,
+        "zero_curt_hour_pct": 100.0,
+        "max_ramp_3h_mw": 14447.0,
+        "capture_price_fixed_usd": 16.62,
+        "vf_fixed": 0.5086,
+        "vf_merit_adj": 0.8336
+      },
+      {
+        "scale": 0.75,
+        "vre_potential_twh": 57.464,
+        "vre_delivered_twh": 57.461,
+        "surplus_curt_twh": 0.003,
+        "curt_rate_pct": 0.01,
+        "vre_penetration_pct": 25.54,
+        "zero_curt_hour_pct": 99.93,
+        "max_ramp_3h_mw": 18468.8,
+        "capture_price_fixed_usd": 16.62,
+        "vf_fixed": 0.5086,
+        "vf_merit_adj": 0.6742
+      },
+      {
+        "scale": 1.0,
+        "vre_potential_twh": 76.618,
+        "vre_delivered_twh": 76.208,
+        "surplus_curt_twh": 0.41,
+        "curt_rate_pct": 0.54,
+        "vre_penetration_pct": 33.87,
+        "zero_curt_hour_pct": 97.43,
+        "max_ramp_3h_mw": 22623.0,
+        "capture_price_fixed_usd": 16.9,
+        "vf_fixed": 0.5172,
+        "vf_merit_adj": 0.4606
+      },
+      {
+        "scale": 1.25,
+        "vre_potential_twh": 95.773,
+        "vre_delivered_twh": 92.766,
+        "surplus_curt_twh": 3.007,
+        "curt_rate_pct": 3.14,
+        "vre_penetration_pct": 41.23,
+        "zero_curt_hour_pct": 90.61,
+        "max_ramp_3h_mw": 25368.6,
+        "capture_price_fixed_usd": 18.04,
+        "vf_fixed": 0.5522,
+        "vf_merit_adj": 0.227
+      },
+      {
+        "scale": 1.5,
+        "vre_potential_twh": 114.928,
+        "vre_delivered_twh": 106.092,
+        "surplus_curt_twh": 8.835,
+        "curt_rate_pct": 7.69,
+        "vre_penetration_pct": 47.15,
+        "zero_curt_hour_pct": 82.51,
+        "max_ramp_3h_mw": 28815.0,
+        "capture_price_fixed_usd": 19.58,
+        "vf_fixed": 0.5993,
+        "vf_merit_adj": -0.0105
+      },
+      {
+        "scale": 2.0,
+        "vre_potential_twh": 153.237,
+        "vre_delivered_twh": 123.874,
+        "surplus_curt_twh": 29.363,
+        "curt_rate_pct": 19.16,
+        "vre_penetration_pct": 55.05,
+        "zero_curt_hour_pct": 68.84,
+        "max_ramp_3h_mw": 33578.2,
+        "capture_price_fixed_usd": 22.28,
+        "vf_fixed": 0.682,
+        "vf_merit_adj": -0.4363
+      },
+      {
+        "scale": 2.5,
+        "vre_potential_twh": 191.546,
+        "vre_delivered_twh": 135.284,
+        "surplus_curt_twh": 56.262,
+        "curt_rate_pct": 29.37,
+        "vre_penetration_pct": 60.13,
+        "zero_curt_hour_pct": 62.65,
+        "max_ramp_3h_mw": 35891.1,
+        "capture_price_fixed_usd": 24.16,
+        "vf_fixed": 0.7393,
+        "vf_merit_adj": -0.8406
+      },
+      {
+        "scale": 3.0,
+        "vre_potential_twh": 229.855,
+        "vre_delivered_twh": 144.577,
+        "surplus_curt_twh": 85.279,
+        "curt_rate_pct": 37.1,
+        "vre_penetration_pct": 64.26,
+        "zero_curt_hour_pct": 60.21,
+        "max_ramp_3h_mw": 36573.8,
+        "capture_price_fixed_usd": 25.57,
+        "vf_fixed": 0.7824,
+        "vf_merit_adj": -1.5592
+      }
+    ],
+    "hirth_solar_only_sweep_2024": [
+      {
+        "alpha_solar": 0.5,
+        "surplus_curt_twh": 0.0,
+        "curt_rate_pct": 0.0,
+        "vre_penetration_pct": 22.04,
+        "max_ramp_3h_mw": 14856.3,
+        "vf_fixed": 0.61,
+        "vf_merit_adj": 0.8425
+      },
+      {
+        "alpha_solar": 0.75,
+        "surplus_curt_twh": 0.019,
+        "curt_rate_pct": 0.03,
+        "vre_penetration_pct": 28.04,
+        "max_ramp_3h_mw": 18587.3,
+        "vf_fixed": 0.5489,
+        "vf_merit_adj": 0.6811
+      },
+      {
+        "alpha_solar": 1.0,
+        "surplus_curt_twh": 0.41,
+        "curt_rate_pct": 0.54,
+        "vre_penetration_pct": 33.87,
+        "max_ramp_3h_mw": 22623.0,
+        "vf_fixed": 0.5172,
+        "vf_merit_adj": 0.4606
+      },
+      {
+        "alpha_solar": 1.25,
+        "surplus_curt_twh": 2.438,
+        "curt_rate_pct": 2.7,
+        "vre_penetration_pct": 38.98,
+        "max_ramp_3h_mw": 25431.3,
+        "vf_fixed": 0.5184,
+        "vf_merit_adj": 0.2177
+      },
+      {
+        "alpha_solar": 1.5,
+        "surplus_curt_twh": 6.868,
+        "curt_rate_pct": 6.63,
+        "vre_penetration_pct": 43.02,
+        "max_ramp_3h_mw": 28639.1,
+        "vf_fixed": 0.5381,
+        "vf_merit_adj": -0.0237
+      },
+      {
+        "alpha_solar": 2.0,
+        "surplus_curt_twh": 23.151,
+        "curt_rate_pct": 17.71,
+        "vre_penetration_pct": 47.8,
+        "max_ramp_3h_mw": 34148.9,
+        "vf_fixed": 0.5831,
+        "vf_merit_adj": -0.3907
+      },
+      {
+        "alpha_solar": 2.5,
+        "surplus_curt_twh": 45.312,
+        "curt_rate_pct": 28.73,
+        "vre_penetration_pct": 49.96,
+        "max_ramp_3h_mw": 38257.3,
+        "vf_fixed": 0.6129,
+        "vf_merit_adj": -0.5773
+      },
+      {
+        "alpha_solar": 3.0,
+        "surplus_curt_twh": 69.634,
+        "curt_rate_pct": 37.69,
+        "vre_penetration_pct": 51.17,
+        "max_ramp_3h_mw": 41759.7,
+        "vf_fixed": 0.6322,
+        "vf_merit_adj": -0.6797
+      }
+    ],
+    "battery_highlights_2024": [
+      {
+        "design_id": 329,
+        "p_max_mw": 1000.0,
+        "duration_h": 2.0,
+        "e_max_mwh": 2000.0,
+        "rte": 0.85,
+        "theta_mw": 20579.0185,
+        "recovered_twh_all": 0.5155,
+        "recovery_pct_all": 15.06,
+        "marginal_mwh_per_mwh_all": 257.77,
+        "peak_shaving_mw_all": 353.0,
+        "net_arb_musd_all": 19.1,
+        "recovered_twh_sysonly": 0.1042,
+        "recovery_pct_sysonly": 38.43
+      },
+      {
+        "design_id": 331,
+        "p_max_mw": 3000.0,
+        "duration_h": 2.0,
+        "e_max_mwh": 6000.0,
+        "rte": 0.85,
+        "theta_mw": 20579.0185,
+        "recovered_twh_all": 0.9891,
+        "recovery_pct_all": 28.89,
+        "marginal_mwh_per_mwh_all": 164.84,
+        "peak_shaving_mw_all": 353.0,
+        "net_arb_musd_all": 41.6,
+        "recovered_twh_sysonly": 0.1587,
+        "recovery_pct_sysonly": 58.54
+      },
+      {
+        "design_id": 333,
+        "p_max_mw": 6000.0,
+        "duration_h": 2.0,
+        "e_max_mwh": 12000.0,
+        "rte": 0.85,
+        "theta_mw": 20579.0185,
+        "recovered_twh_all": 1.2235,
+        "recovery_pct_all": 35.74,
+        "marginal_mwh_per_mwh_all": 101.96,
+        "peak_shaving_mw_all": 353.0,
+        "net_arb_musd_all": 54.19,
+        "recovered_twh_sysonly": 0.1896,
+        "recovery_pct_sysonly": 69.93
+      },
+      {
+        "design_id": 335,
+        "p_max_mw": 12000.0,
+        "duration_h": 2.0,
+        "e_max_mwh": 24000.0,
+        "rte": 0.85,
+        "theta_mw": 20579.0185,
+        "recovered_twh_all": 1.3657,
+        "recovery_pct_all": 39.89,
+        "marginal_mwh_per_mwh_all": 56.9,
+        "peak_shaving_mw_all": 353.0,
+        "net_arb_musd_all": 61.86,
+        "recovered_twh_sysonly": 0.2226,
+        "recovery_pct_sysonly": 82.11
+      },
+      {
+        "design_id": 345,
+        "p_max_mw": 1000.0,
+        "duration_h": 4.0,
+        "e_max_mwh": 4000.0,
+        "rte": 0.85,
+        "theta_mw": 20579.0185,
+        "recovered_twh_all": 0.7596,
+        "recovery_pct_all": 22.19,
+        "marginal_mwh_per_mwh_all": 189.89,
+        "peak_shaving_mw_all": 353.0,
+        "net_arb_musd_all": 28.81,
+        "recovered_twh_sysonly": 0.134,
+        "recovery_pct_sysonly": 49.44
+      },
+      {
+        "design_id": 347,
+        "p_max_mw": 3000.0,
+        "duration_h": 4.0,
+        "e_max_mwh": 12000.0,
+        "rte": 0.85,
+        "theta_mw": 20579.0185,
+        "recovered_twh_all": 1.2128,
+        "recovery_pct_all": 35.43,
+        "marginal_mwh_per_mwh_all": 101.07,
+        "peak_shaving_mw_all": 353.0,
+        "net_arb_musd_all": 53.0,
+        "recovered_twh_sysonly": 0.1893,
+        "recovery_pct_sysonly": 69.8
+      },
+      {
+        "design_id": 349,
+        "p_max_mw": 6000.0,
+        "duration_h": 4.0,
+        "e_max_mwh": 24000.0,
+        "rte": 0.85,
+        "theta_mw": 20579.0185,
+        "recovered_twh_all": 1.3652,
+        "recovery_pct_all": 39.88,
+        "marginal_mwh_per_mwh_all": 56.89,
+        "peak_shaving_mw_all": 353.0,
+        "net_arb_musd_all": 61.65,
+        "recovered_twh_sysonly": 0.2226,
+        "recovery_pct_sysonly": 82.11
+      },
+      {
+        "design_id": 351,
+        "p_max_mw": 12000.0,
+        "duration_h": 4.0,
+        "e_max_mwh": 48000.0,
+        "rte": 0.85,
+        "theta_mw": 20579.0185,
+        "recovered_twh_all": 1.4254,
+        "recovery_pct_all": 41.64,
+        "marginal_mwh_per_mwh_all": 29.69,
+        "peak_shaving_mw_all": 353.0,
+        "net_arb_musd_all": 64.47,
+        "recovered_twh_sysonly": 0.2486,
+        "recovery_pct_sysonly": 91.71
+      },
+      {
+        "design_id": 361,
+        "p_max_mw": 1000.0,
+        "duration_h": 8.0,
+        "e_max_mwh": 8000.0,
+        "rte": 0.85,
+        "theta_mw": 20579.0185,
+        "recovered_twh_all": 0.9119,
+        "recovery_pct_all": 26.64,
+        "marginal_mwh_per_mwh_all": 113.99,
+        "peak_shaving_mw_all": 353.0,
+        "net_arb_musd_all": 34.7,
+        "recovered_twh_sysonly": 0.157,
+        "recovery_pct_sysonly": 57.92
+      },
+      {
+        "design_id": 363,
+        "p_max_mw": 3000.0,
+        "duration_h": 8.0,
+        "e_max_mwh": 24000.0,
+        "rte": 0.85,
+        "theta_mw": 20579.0185,
+        "recovered_twh_all": 1.3231,
+        "recovery_pct_all": 38.65,
+        "marginal_mwh_per_mwh_all": 55.13,
+        "peak_shaving_mw_all": 353.0,
+        "net_arb_musd_all": 58.29,
+        "recovered_twh_sysonly": 0.2222,
+        "recovery_pct_sysonly": 81.94
+      },
+      {
+        "design_id": 365,
+        "p_max_mw": 6000.0,
+        "duration_h": 8.0,
+        "e_max_mwh": 48000.0,
+        "rte": 0.85,
+        "theta_mw": 20579.0185,
+        "recovered_twh_all": 1.4249,
+        "recovery_pct_all": 41.62,
+        "marginal_mwh_per_mwh_all": 29.69,
+        "peak_shaving_mw_all": 353.0,
+        "net_arb_musd_all": 64.29,
+        "recovered_twh_sysonly": 0.2486,
+        "recovery_pct_sysonly": 91.71
+      },
+      {
+        "design_id": 367,
+        "p_max_mw": 12000.0,
+        "duration_h": 8.0,
+        "e_max_mwh": 96000.0,
+        "rte": 0.85,
+        "theta_mw": 20579.0185,
+        "recovered_twh_all": 1.4859,
+        "recovery_pct_all": 43.4,
+        "marginal_mwh_per_mwh_all": 15.48,
+        "peak_shaving_mw_all": 353.0,
+        "net_arb_musd_all": 67.87,
+        "recovered_twh_sysonly": 0.2711,
+        "recovery_pct_sysonly": 100.0
+      }
+    ]
+  }
+}
