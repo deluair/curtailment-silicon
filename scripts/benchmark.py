@@ -35,7 +35,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from baselines.python.oracle import run_oracle  # noqa: E402
-from silicon.protocol import unpack_input, unpack_output  # noqa: E402
+from silicon.protocol import CurtailmentInput, unpack_input, unpack_output  # noqa: E402
 
 BIN_ARM = REPO_ROOT / "dist" / "curtailment_arm64"
 BIN_SIMD = REPO_ROOT / "build" / "curtailment_c_simd"
@@ -55,6 +55,11 @@ def _max_block_rel_err(a: np.ndarray, b: np.ndarray) -> float:
         scale = np.maximum(np.max(np.abs(b), axis=0, keepdims=True), 1.0)
     else:
         scale = np.maximum(np.abs(b), 1.0)
+    return float(np.max(np.abs(a - b) / scale))
+
+
+def _max_elem_rel_err(a: np.ndarray, b: np.ndarray) -> float:
+    scale = np.maximum(np.abs(b), 1e-12)
     return float(np.max(np.abs(a - b) / scale))
 
 
@@ -168,6 +173,7 @@ def _bench_pure_python_dispatch(in_path: pathlib.Path, n_sample_designs: int = 3
     sample_ms = (time.perf_counter() - t0) * 1000.0
     full_ms = sample_ms * (n_batt / k)
     return {
+        "scope": "battery_dispatch_only_32_design_extrapolated",
         "sample_designs": k,
         "sample_ms": round(sample_ms, 2),
         "extrapolated_full_1024_ms": round(full_ms, 2),
@@ -284,10 +290,176 @@ def main() -> int:
             _max_block_rel_err(x.batteries, y.batteries),
         )
 
+    def _pair_elem_err(x: Any, y: Any) -> float:
+        return max(
+            _max_elem_rel_err(x.summary_vec, y.summary_vec),
+            _max_elem_rel_err(x.diurnal, y.diurnal),
+            _max_elem_rel_err(x.seasonal, y.seasonal),
+            _max_elem_rel_err(x.scenarios, y.scenarios),
+            _max_elem_rel_err(x.batteries, y.batteries),
+        )
+
     err_24_oracle = _pair_err(o24, ref_2024)
+    err_24_oracle_elem = _pair_elem_err(o24, ref_2024)
     err_25_oracle = _pair_err(o25, ref_2025)
+    err_25_oracle_elem = _pair_elem_err(o25, ref_2025)
+    err_24_simd_oracle = _pair_err(o24_simd, ref_2024)
+    err_24_simd_oracle_elem = _pair_elem_err(o24_simd, ref_2024)
+    err_24_scal_oracle = _pair_err(o24_scal, ref_2024)
+    err_24_scal_oracle_elem = _pair_elem_err(o24_scal, ref_2024)
     err_24_simd = _pair_err(o24, o24_simd)
+    err_24_simd_elem = _pair_elem_err(o24, o24_simd)
     err_24_scal = _pair_err(o24, o24_scal)
+    err_24_scal_elem = _pair_elem_err(o24, o24_scal)
+
+    # 4b. Matched seasonal control: Jan-May 2024 (months 0..4, 3,648 hours in leap year 2024)
+    m24_jm = inp_2024.month_idx < 5
+    inp_2024_jm = CurtailmentInput(
+        year=2024,
+        has_battery_obs=inp_2024.has_battery_obs,
+        price_floor=inp_2024.price_floor,
+        price_cap=inp_2024.price_cap,
+        min_net_load_mw=inp_2024.min_net_load_mw,
+        curt_local_weight=inp_2024.curt_local_weight,
+        load_mw=inp_2024.load_mw[m24_jm],
+        solar_gen_mw=inp_2024.solar_gen_mw[m24_jm],
+        wind_gen_mw=inp_2024.wind_gen_mw[m24_jm],
+        solar_curt_mw=inp_2024.solar_curt_mw[m24_jm],
+        wind_curt_mw=inp_2024.wind_curt_mw[m24_jm],
+        local_curt_mw=inp_2024.local_curt_mw[m24_jm],
+        system_curt_mw=inp_2024.system_curt_mw[m24_jm],
+        price_usd=inp_2024.price_usd[m24_jm],
+        battery_obs_mw=inp_2024.battery_obs_mw[m24_jm],
+        hour_of_day=inp_2024.hour_of_day[m24_jm],
+        month_idx=inp_2024.month_idx[m24_jm],
+        alpha_solar=inp_2024.alpha_solar[:1],
+        alpha_wind=inp_2024.alpha_wind[:1],
+        p_max=inp_2024.p_max[:1],
+        e_max=inp_2024.e_max[:1],
+        eta_c=inp_2024.eta_c[:1],
+        eta_d=inp_2024.eta_d[:1],
+        theta_dis=inp_2024.theta_dis[:1],
+    )
+    ref_2024_jm = run_oracle(inp_2024_jm)
+
+    # 4c. UTC-aligned EIA-930 CISO Jan-May 2025 battery/Other telemetry & correlation receipts
+    c25_rows = list(csv.DictReader((REPO_ROOT / "data" / "caiso_2025_spring_hourly.csv").open(encoding="utf-8")))
+    eia_rows = {
+        (r["date"], int(r["hour_ending"])): r
+        for r in csv.DictReader((REPO_ROOT / "data" / "caiso_2025_eia930_hourly.csv").open(encoding="utf-8"))
+    }
+    b_obs_25 = np.array([float(r["battery_obs_mw"]) for r in c25_rows], dtype=np.float64)
+    p_25 = np.array([float(r["price_usd"]) for r in c25_rows], dtype=np.float64)
+    chg_25 = np.maximum(-b_obs_25, 0.0)
+    dis_25 = np.maximum(b_obs_25, 0.0)
+    tot_chg_25 = float(np.sum(chg_25))
+    tot_dis_25 = float(np.sum(dis_25))
+    neg_chg_25 = float(np.sum(chg_25[p_25 < 0.0]))
+    w_chg_p = float(np.sum(chg_25 * p_25) / tot_chg_25) if tot_chg_25 > 0 else 0.0
+    w_dis_p = float(np.sum(dis_25 * p_25) / tot_dis_25) if tot_dis_25 > 0 else 0.0
+    pk_chg_i = int(np.argmax(chg_25))
+    pk_dis_i = int(np.argmax(dis_25))
+
+    # Correlations between CAISO OASIS and UTC-aligned EIA-930 (matched observed hours)
+    matched_idx = [i for i, r in enumerate(c25_rows) if (r["date"], int(r["hour_ending"])) in eia_rows]
+    eia_sol = np.array([float(eia_rows[(c25_rows[i]["date"], int(c25_rows[i]["hour_ending"]))]["solar_mw"]) for i in matched_idx], dtype=np.float64)
+    eia_ld = np.array([float(eia_rows[(c25_rows[i]["date"], int(c25_rows[i]["hour_ending"]))]["demand_mw"]) for i in matched_idx], dtype=np.float64)
+    caiso_sol = np.array([float(c25_rows[i]["solar_gen_mw"]) for i in matched_idx], dtype=np.float64)
+    caiso_ld = np.array([float(c25_rows[i]["load_mw"]) for i in matched_idx], dtype=np.float64)
+    win_mask = np.array([int(c25_rows[i]["month_idx"]) < 2 for i in matched_idx], dtype=bool)
+    dst_mask = np.array([int(c25_rows[i]["month_idx"]) >= 2 for i in matched_idx], dtype=bool)
+
+    def _ts_label(row: dict[str, str]) -> str:
+        return f"{row['date']} HE{int(row['hour_ending']):02d}"
+
+    eia_battery_details = {
+        "total_charge_twh": round(tot_chg_25 / 1e6, 4),
+        "neg_price_charge_twh": round(neg_chg_25 / 1e6, 4),
+        "neg_price_charge_share_pct": round(100.0 * neg_chg_25 / tot_chg_25, 2),
+        "weighted_charge_lmp_usd": round(w_chg_p, 2),
+        "total_discharge_twh": round(tot_dis_25 / 1e6, 4),
+        "weighted_discharge_lmp_usd": round(w_dis_p, 2),
+        "arbitrage_spread_usd": round(w_dis_p - w_chg_p, 2),
+        "peak_charge_mw": round(float(chg_25[pk_chg_i]), 1),
+        "peak_charge_timestamp_pt": _ts_label(c25_rows[pk_chg_i]),
+        "peak_charge_lmp_usd": round(float(p_25[pk_chg_i]), 2),
+        "peak_discharge_mw": round(float(dis_25[pk_dis_i]), 1),
+        "peak_discharge_timestamp_pt": _ts_label(c25_rows[pk_dis_i]),
+        "peak_discharge_lmp_usd": round(float(p_25[pk_dis_i]), 2),
+        "winter_solar_corr_jan_feb": round(float(np.corrcoef(caiso_sol[win_mask], eia_sol[win_mask])[0, 1]), 6),
+        "dst_solar_corr_mar_may": round(float(np.corrcoef(caiso_sol[dst_mask], eia_sol[dst_mask])[0, 1]), 6),
+        "full_solar_corr": round(float(np.corrcoef(caiso_sol, eia_sol)[0, 1]), 6),
+        "full_load_corr": round(float(np.corrcoef(caiso_ld, eia_ld)[0, 1]), 6),
+        "interpolated_dst_hours": {"2024": ["2024-03-10 HE03"], "2025": ["2025-03-09 HE03"]},
+    }
+
+    # 4d. Battery dispatch-rule diagnostics on CAISO 2024 (no-discharge-during-curtailment rule & 353 MW ceiling)
+    c24_rows = list(csv.DictReader((REPO_ROOT / "data" / "caiso_2024_hourly.csv").open(encoding="utf-8")))
+    nl_24 = inp_2024.load_mw - inp_2024.solar_gen_mw - inp_2024.wind_gen_mw
+    ceff_24 = inp_2024.system_curt_mw + inp_2024.curt_local_weight * inp_2024.local_curt_mw
+    p65_24 = float(np.quantile(nl_24, 0.65))
+    pk_hr_idx = int(np.argmax(nl_24))
+    prev_hr_idx = pk_hr_idx - 1
+    # Trace exact 12 GW / 48 GWh / RTE 85% / P65 battery discharge at peak hour
+    design_rows_pre = list(csv.DictReader((REPO_ROOT / "data" / "battery_design_grid.csv").open(encoding="utf-8")))
+    idx_12gw_4h = next(
+        i for i, d in enumerate(design_rows_pre)
+        if abs(float(d["p_max_mw"]) - 12000.0) < 1e-6
+        and abs(float(d["duration_h"]) - 4.0) < 1e-6
+        and abs(float(d["rte"]) - 0.85) < 1e-6
+        and abs(float(d["theta_quantile"]) - 0.65) < 1e-6
+    )
+    soc_tr = 0.0
+    pm_tr = float(inp_2024.p_max[idx_12gw_4h])
+    em_tr = float(inp_2024.e_max[idx_12gw_4h])
+    ec_tr = float(inp_2024.eta_c[idx_12gw_4h])
+    ed_tr = float(inp_2024.eta_d[idx_12gw_4h])
+    th_tr = float(inp_2024.theta_dis[idx_12gw_4h])
+    he20_dis_mw = 0.0
+    for t_i in range(len(nl_24)):
+        ct = float(ceff_24[t_i])
+        nlv = float(nl_24[t_i])
+        if ct > 0.0:
+            soc_next = min(em_tr, soc_tr + min(ct, pm_tr) * ec_tr)
+            soc_tr = soc_next
+        else:
+            want = min(pm_tr, max(nlv - th_tr, 0.0))
+            draw_soc = min(want / ed_tr, soc_tr)
+            soc_tr -= draw_soc
+            dis = draw_soc * ed_tr
+            if t_i == pk_hr_idx:
+                he20_dis_mw = dis
+
+    # Incremental marginal recovery for 1 GW 2h -> 4h (RTE=0.85, P65, All Curtailment)
+    idx_1gw_2h = next(
+        i for i, d in enumerate(design_rows_pre)
+        if abs(float(d["p_max_mw"]) - 1000.0) < 1e-6
+        and abs(float(d["duration_h"]) - 2.0) < 1e-6
+        and abs(float(d["rte"]) - 0.85) < 1e-6
+        and abs(float(d["theta_quantile"]) - 0.65) < 1e-6
+    )
+    idx_1gw_4h = next(
+        i for i, d in enumerate(design_rows_pre)
+        if abs(float(d["p_max_mw"]) - 1000.0) < 1e-6
+        and abs(float(d["duration_h"]) - 4.0) < 1e-6
+        and abs(float(d["rte"]) - 0.85) < 1e-6
+        and abs(float(d["theta_quantile"]) - 0.65) < 1e-6
+    )
+    inc_marg_1gw_2h_4h = float((o24.batteries[idx_1gw_4h][0] - o24.batteries[idx_1gw_2h][0]) / 2000.0)
+
+    battery_dispatch_diag = {
+        "total_hours": int(len(nl_24)),
+        "curtailment_hours_no_discharge": int(np.sum(ceff_24 > 0.0)),
+        "curtailment_hours_above_p65": int(np.sum((ceff_24 > 0.0) & (nl_24 > p65_24))),
+        "peak_net_load_timestamp_pt": _ts_label(c24_rows[pk_hr_idx]),
+        "peak_net_load_mw": round(float(nl_24[pk_hr_idx]), 2),
+        "binding_prev_hour_timestamp_pt": _ts_label(c24_rows[prev_hr_idx]),
+        "binding_prev_hour_net_load_mw": round(float(nl_24[prev_hr_idx]), 2),
+        "binding_prev_hour_curt_mwh": round(float(ceff_24[prev_hr_idx]), 2),
+        "peak_shaving_ceiling_mw": round(float(nl_24[pk_hr_idx] - nl_24[prev_hr_idx]), 2),
+        "design_12gw_4h_p65_peak_hour_discharge_mw": round(he20_dis_mw, 1),
+        "incremental_marginal_1gw_2h_to_4h_mwh_per_mwh": round(inc_marg_1gw_2h_4h, 2),
+    }
 
     # 5. Extract empirical tables (monthly trend 2023-2026, 2024 diurnal, 2024 seasonal, Hirth sweep, Battery Pareto)
     monthly_annual: dict[str, dict[str, Any]] = {}
@@ -367,7 +539,7 @@ def main() -> int:
                     "theta_mw": float(d["theta_dis_mw"]),
                     "recovered_twh_all": round(float(b_all[0]) / 1e6, 4),
                     "recovery_pct_all": round(float(b_all[2]) * 100.0, 2),
-                    "marginal_mwh_per_mwh_all": round(float(b_all[3]), 2),
+                    "avg_recovered_mwh_per_mwh_all": round(float(b_all[3]), 2),
                     "peak_shaving_mw_all": round(float(b_all[6]), 1),
                     "net_arb_musd_all": round(float(b_all[7]) / 1e6, 2),
                     "recovered_twh_sysonly": round(float(b_sys[0]) / 1e6, 4),
@@ -403,12 +575,22 @@ def main() -> int:
         "binaries": binaries_meta,
         "parity": {
             "caiso_2024_vs_oracle_max_rel_err": err_24_oracle,
+            "caiso_2024_vs_oracle_max_elem_rel_err": err_24_oracle_elem,
             "caiso_2024_vs_oracle_class": _parity_class(err_24_oracle),
             "caiso_2025_vs_oracle_max_rel_err": err_25_oracle,
+            "caiso_2025_vs_oracle_max_elem_rel_err": err_25_oracle_elem,
             "caiso_2025_vs_oracle_class": _parity_class(err_25_oracle),
+            "neon_c_vs_oracle_max_rel_err": err_24_simd_oracle,
+            "neon_c_vs_oracle_max_elem_rel_err": err_24_simd_oracle_elem,
+            "neon_c_vs_oracle_class": _parity_class(err_24_simd_oracle),
+            "scalar_c_vs_oracle_max_rel_err": err_24_scal_oracle,
+            "scalar_c_vs_oracle_max_elem_rel_err": err_24_scal_oracle_elem,
+            "scalar_c_vs_oracle_class": _parity_class(err_24_scal_oracle),
             "arm64_vs_neon_c_max_rel_err": err_24_simd,
+            "arm64_vs_neon_c_max_elem_rel_err": err_24_simd_elem,
             "arm64_vs_neon_c_class": _parity_class(err_24_simd),
             "arm64_vs_scalar_c_max_rel_err": err_24_scal,
+            "arm64_vs_scalar_c_max_elem_rel_err": err_24_scal_elem,
             "arm64_vs_scalar_c_class": _parity_class(err_24_scal),
         },
         "benchmarks": {
@@ -452,7 +634,13 @@ def main() -> int:
         },
         "empirical": {
             "caiso_2024_summary": {k: round(v, 6) for k, v in o24.summary.items()},
+            "caiso_2024_jan_may_summary": {
+                "n_hours": int(np.sum(m24_jm)),
+                **{k: round(v, 6) for k, v in ref_2024_jm.summary.items()},
+            },
             "caiso_2025_spring_summary": {k: round(v, 6) for k, v in o25.summary.items()},
+            "caiso_2025_eia_battery_details": eia_battery_details,
+            "battery_dispatch_diagnostics_2024": battery_dispatch_diag,
             "caiso_2024_diurnal": [[round(float(x), 4) for x in row] for row in o24.diurnal],
             "caiso_2024_seasonal": [[round(float(x), 4) for x in row] for row in o24.seasonal],
             "caiso_annual_curtailment_history": {

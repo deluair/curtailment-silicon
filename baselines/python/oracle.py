@@ -161,9 +161,9 @@ def run_oracle(inp: CurtailmentInput) -> CurtailmentOutput:
         a_w = float(inp.alpha_wind[k])
         v = a_s * s_pot + a_w * w_pot
         r_raw = load - v
-        u = np.maximum(min_nl - r_raw, 0.0)
+        u = np.minimum(v, np.maximum(min_nl - r_raw, 0.0))
         r_clamp = r_raw + u
-        d = np.maximum(v - u, 0.0)
+        d = v - u
 
         sum_v = float(np.sum(v))
         sum_d = float(np.sum(d))

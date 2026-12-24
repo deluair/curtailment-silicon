@@ -203,22 +203,23 @@
       "total_curt_mwh": 2741670.645,
       "local_curt_mwh": 2190290.572,
       "system_curt_mwh": 551380.073,
-      "interpolated_dst_lmp_hours": 1
+      "interpolated_dst_lmp_hours": 1,
+      "interpolated_dst_battery_hours": 1
     },
     "eia930_2025_ciso": {
       "interpolated_hours": {
-        "demand_mw": 0,
-        "solar_mw": 0,
-        "wind_mw": 0,
-        "battery_mw": 0
+        "demand_mw": 2,
+        "solar_mw": 2,
+        "wind_mw": 2,
+        "battery_mw": 2
       },
-      "battery_charge_twh": 13.0193,
-      "battery_discharge_twh": 11.2625,
+      "battery_charge_twh": 13.0195,
+      "battery_discharge_twh": 11.2619,
       "battery_peak_discharge_mw": 9745.0,
       "battery_peak_charge_mw": 8504.0,
       "solar_twh": 49.8032,
-      "wind_twh": 19.8142,
-      "demand_twh": 223.9331
+      "wind_twh": 19.8145,
+      "demand_twh": 223.9323
     }
   },
   "grids": {
@@ -301,16 +302,16 @@
       "sha256": "83dbb2eb25130027aaf401205d7f1ed763b398a59919f3d195c617d6689efea0"
     },
     "data/caiso_2025_eia930_hourly.csv": {
-      "bytes": 362798,
-      "sha256": "9d62f3c36313021655b77adb4e3e8cea2e210dee8e363d92725baa7fe0b6bd36"
+      "bytes": 362799,
+      "sha256": "37522ddb157614c559e3e1b6bdb6c28ca972812fa0e52a96b76e480bf304222d"
     },
     "data/caiso_2025_spring.bin": {
       "bytes": 332032,
-      "sha256": "d64501cb4f84411d3a52a4dffa8957a082e221e0ee69d1e7113c8d8ea7e0d117"
+      "sha256": "0edad31919ed10e9ccb9af02214cfe3dd5e4a624e01f34fcbb28300d026a43de"
     },
     "data/caiso_2025_spring_hourly.csv": {
       "bytes": 325565,
-      "sha256": "5caffebca777b5dc11af76a70ace1463372414b0b78bb3c5c31b181f54f64523"
+      "sha256": "8a29ac7de8e300ba2e2344a282a150b06f970de49ce35e0dae25791abea7b8e2"
     },
     "data/caiso_curtailments_monthly.csv": {
       "bytes": 2534,

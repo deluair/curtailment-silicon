@@ -2,9 +2,13 @@
  * curtailment_c_simd.c -- Matched FAIR NEON-Intrinsics C baseline for curtailment-silicon
  *                         (compiled with -O3 -mcpu=native -Wall -Wextra -Werror).
  *
- * Uses genuine ARM64 NEON 128-bit FP64 intrinsics (<arm_neon.h>) with 4-design/4-scenario
- * tiled NEON loops and vectorized accounting passes — fair, idiomatic, unhandicapped NEON-C
- * running the EXACT same algorithm, security checks, and timer boundaries as dist/curtailment_arm64.
+ * Implements the EXACT same optimizations, algorithm, data layouts, security checks,
+ * pre-touch, and timer boundaries as dist/curtailment_arm64:
+ *   - 4-hour (2x .2d) unrolled centered OLS pass
+ *   - Fused 40-byte AoS (Part 2) and 24-byte AoS (Part 3) hot-stream records
+ *   - 4-scenario (2x .2d) VRE sweep with 4-slot power-of-2 ring buffer
+ *   - 8-design (4x .2d) battery tile with 5-cycle algebraic SoC recurrence
+ *   - Matched 4096-byte page pre-touch of output & scratch buffers prior to timer start
  */
 
 #include <errno.h>
@@ -65,6 +69,20 @@ typedef struct {
     uint8_t pad[48];
 } CurtInputHeader;
 
+typedef struct {
+    double s_pot;
+    double w_pot;
+    double load;
+    double nl;
+    double price;
+} Hot2Rec;
+
+typedef struct {
+    double c_eff;
+    double nl;
+    double price;
+} Hot3Rec;
+
 static inline int is_finite_f64(double x) {
     uint64_t bits;
     memcpy(&bits, &x, sizeof(bits));
@@ -98,6 +116,16 @@ static inline uint64_t ticks_to_ns(uint64_t ticks, uint64_t freq) {
     uint64_t sec = ticks / freq;
     uint64_t rem = ticks % freq;
     return sec * 1000000000ULL + (rem * 1000000000ULL) / freq;
+}
+
+static void pretouch_pages(void *ptr, size_t nbytes) {
+    volatile uint8_t *p = (volatile uint8_t *)ptr;
+    for (size_t off = 0; off < nbytes; off += 4096U) {
+        p[off] = 0U;
+    }
+    if (nbytes > 0U) {
+        p[nbytes - 1U] = 0U;
+    }
 }
 
 static int check_finite_array(const double *a, size_t n) {
@@ -265,17 +293,32 @@ int main(int argc, char **argv) {
     uint8_t *out_buf = (uint8_t *)mmap(NULL, out_sz, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
     if (out_buf == MAP_FAILED) return EXIT_MMAP_FAIL;
 
-    size_t scratch_doubles = 5U * T + 2U * B + 16U;
-    double *scratch = (double *)mmap(NULL, scratch_doubles * 8U, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
-    if (scratch == MAP_FAILED) return EXIT_MMAP_FAIL;
+    size_t t_even = (T + 1U) & ~1U;
+    size_t b_even = (B + 1U) & ~1U;
+    size_t scratch_bytes = (5U * t_even + 2U * b_even + 64U) * 8U +
+                           T * sizeof(Hot2Rec) + T * sizeof(Hot3Rec) + 128U;
+    uint8_t *scratch_raw = (uint8_t *)mmap(NULL, scratch_bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+    if (scratch_raw == MAP_FAILED) return EXIT_MMAP_FAIL;
 
-    double *net_load = scratch;
-    double *c_tot = net_load + T;
-    double *c_eff = c_tot + T;
-    double *s_pot = c_eff + T;
-    double *w_pot = s_pot + T;
-    double *inv_eta_c = w_pot + T;
-    double *inv_eta_d = inv_eta_c + B;
+    /* Matched 4096-byte page pre-touch prior to timer start */
+    pretouch_pages(out_buf, out_sz);
+    pretouch_pages(scratch_raw, scratch_bytes);
+
+    double *net_load = (double *)scratch_raw;
+    double *c_tot = net_load + t_even;
+    double *c_eff = c_tot + t_even;
+    double *s_pot = c_eff + t_even;
+    double *w_pot = s_pot + t_even;
+    uintptr_t p_after = (uintptr_t)(w_pot + t_even);
+    p_after = (p_after + 15U) & ~(uintptr_t)15U;
+    Hot2Rec *hot2 = (Hot2Rec *)p_after;
+    p_after = (uintptr_t)(hot2 + T);
+    p_after = (p_after + 15U) & ~(uintptr_t)15U;
+    Hot3Rec *hot3 = (Hot3Rec *)p_after;
+    p_after = (uintptr_t)(hot3 + T);
+    p_after = (p_after + 15U) & ~(uintptr_t)15U;
+    double *inv_eta_c = (double *)p_after;
+    double *inv_eta_d = inv_eta_c + b_even;
 
     double *summary = (double *)(out_buf + 64U);
     double *diurnal = (double *)(out_buf + OUTPUT_HDR_BYTES);
@@ -286,7 +329,7 @@ int main(int argc, char **argv) {
     uint64_t freq_hz = read_cntfrq();
     uint64_t t_start = read_cntvct();
 
-    /* ==================== PART 1: Vectorized Accounting & Profiles ==================== */
+    /* ==================== PART 1: Vectorized Accounting, AoS Packing & Profiles ==================== */
     double tot_load = 0.0, tot_sol_g = 0.0, tot_wnd_g = 0.0;
     double tot_sol_c = 0.0, tot_wnd_c = 0.0, tot_loc_c = 0.0, tot_sys_c = 0.0, tot_eff_c = 0.0;
     double sum_p = 0.0, sum_nl = 0.0, sum_gsol_p = 0.0, sum_gwnd_p = 0.0;
@@ -322,6 +365,8 @@ int main(int argc, char **argv) {
             float64x2_t pt = vld1q_f64(price_usd + t);
             float64x2_t bo = vld1q_f64(batt_obs + t);
 
+            float64x2_t sp = vaddq_f64(gs, cs);
+            float64x2_t wp = vaddq_f64(gw, cw);
             float64x2_t ct = vaddq_f64(cs, cw);
             float64x2_t nl = vsubq_f64(vsubq_f64(ld, gs), gw);
             float64x2_t ce = vfmaq_f64(cy, v_locw, cl);
@@ -329,8 +374,27 @@ int main(int argc, char **argv) {
             vst1q_f64(net_load + t, nl);
             vst1q_f64(c_tot + t, ct);
             vst1q_f64(c_eff + t, ce);
-            vst1q_f64(s_pot + t, vaddq_f64(gs, cs));
-            vst1q_f64(w_pot + t, vaddq_f64(gw, cw));
+            vst1q_f64(s_pot + t, sp);
+            vst1q_f64(w_pot + t, wp);
+
+            /* Fused AoS packing matching ARM64 layout */
+            hot2[t].s_pot = vgetq_lane_f64(sp, 0);
+            hot2[t].w_pot = vgetq_lane_f64(wp, 0);
+            hot2[t].load = vgetq_lane_f64(ld, 0);
+            hot2[t].nl = vgetq_lane_f64(nl, 0);
+            hot2[t].price = vgetq_lane_f64(pt, 0);
+            hot2[t + 1U].s_pot = vgetq_lane_f64(sp, 1);
+            hot2[t + 1U].w_pot = vgetq_lane_f64(wp, 1);
+            hot2[t + 1U].load = vgetq_lane_f64(ld, 1);
+            hot2[t + 1U].nl = vgetq_lane_f64(nl, 1);
+            hot2[t + 1U].price = vgetq_lane_f64(pt, 1);
+
+            hot3[t].c_eff = vgetq_lane_f64(ce, 0);
+            hot3[t].nl = vgetq_lane_f64(nl, 0);
+            hot3[t].price = vgetq_lane_f64(pt, 0);
+            hot3[t + 1U].c_eff = vgetq_lane_f64(ce, 1);
+            hot3[t + 1U].nl = vgetq_lane_f64(nl, 1);
+            hot3[t + 1U].price = vgetq_lane_f64(pt, 1);
 
             a_ld = vaddq_f64(a_ld, ld);
             a_gs = vaddq_f64(a_gs, gs);
@@ -385,7 +449,10 @@ int main(int argc, char **argv) {
         double cs = solar_curt[t], cw = wind_curt[t], cl = local_curt[t], cy = system_curt[t];
         double pt = price_usd[t], bo = batt_obs[t];
         double ct = cs + cw, nl = ld - gs - gw, ce = cy + loc_w * cl;
-        net_load[t] = nl; c_tot[t] = ct; c_eff[t] = ce; s_pot[t] = gs + cs; w_pot[t] = gw + cw;
+        double sp = gs + cs, wp = gw + cw;
+        net_load[t] = nl; c_tot[t] = ct; c_eff[t] = ce; s_pot[t] = sp; w_pot[t] = wp;
+        hot2[t].s_pot = sp; hot2[t].w_pot = wp; hot2[t].load = ld; hot2[t].nl = nl; hot2[t].price = pt;
+        hot3[t].c_eff = ce; hot3[t].nl = nl; hot3[t].price = pt;
         tot_load += ld; tot_sol_g += gs; tot_wnd_g += gw; tot_sol_c += cs; tot_wnd_c += cw;
         tot_loc_c += cl; tot_sys_c += cy; tot_eff_c += ce; sum_p += pt; sum_nl += nl;
         sum_gsol_p += gs * pt; sum_gwnd_p += gw * pt; val_net += pt * ct;
@@ -439,23 +506,31 @@ int main(int argc, char **argv) {
     double p_base = sum_p * inv_T;
     double nl_mean = sum_nl * inv_T;
 
+    /* Pass 1C: 4-hour (2x .2d) unrolled centered OLS */
     double s_nn = 0.0, s_np = 0.0, s_pp = 0.0;
     size_t ti = 0;
 #if defined(__aarch64__)
     {
         float64x2_t v_nlm = vdupq_n_f64(nl_mean);
         float64x2_t v_pm = vdupq_n_f64(p_base);
-        float64x2_t vn0 = vdupq_n_f64(0.0), vp0 = vdupq_n_f64(0.0), vpp0 = vdupq_n_f64(0.0);
-        for (; ti + 2U <= T; ti += 2U) {
-            float64x2_t dn = vsubq_f64(vld1q_f64(net_load + ti), v_nlm);
-            float64x2_t dp = vsubq_f64(vld1q_f64(price_usd + ti), v_pm);
-            vn0 = vfmaq_f64(vn0, dn, dn);
-            vp0 = vfmaq_f64(vp0, dn, dp);
-            vpp0 = vfmaq_f64(vpp0, dp, dp);
+        float64x2_t vn0 = vdupq_n_f64(0.0), vn1 = vdupq_n_f64(0.0);
+        float64x2_t vp0 = vdupq_n_f64(0.0), vp1 = vdupq_n_f64(0.0);
+        float64x2_t vpp0 = vdupq_n_f64(0.0), vpp1 = vdupq_n_f64(0.0);
+        for (; ti + 4U <= T; ti += 4U) {
+            float64x2_t dn0 = vsubq_f64(vld1q_f64(net_load + ti), v_nlm);
+            float64x2_t dn1 = vsubq_f64(vld1q_f64(net_load + ti + 2U), v_nlm);
+            float64x2_t dp0 = vsubq_f64(vld1q_f64(price_usd + ti), v_pm);
+            float64x2_t dp1 = vsubq_f64(vld1q_f64(price_usd + ti + 2U), v_pm);
+            vn0 = vfmaq_f64(vn0, dn0, dn0);
+            vn1 = vfmaq_f64(vn1, dn1, dn1);
+            vp0 = vfmaq_f64(vp0, dn0, dp0);
+            vp1 = vfmaq_f64(vp1, dn1, dp1);
+            vpp0 = vfmaq_f64(vpp0, dp0, dp0);
+            vpp1 = vfmaq_f64(vpp1, dp1, dp1);
         }
-        s_nn = vaddvq_f64(vn0);
-        s_np = vaddvq_f64(vp0);
-        s_pp = vaddvq_f64(vpp0);
+        s_nn = vaddvq_f64(vaddq_f64(vn0, vn1));
+        s_np = vaddvq_f64(vaddq_f64(vp0, vp1));
+        s_pp = vaddvq_f64(vaddq_f64(vpp0, vpp1));
     }
 #endif
     for (; ti < T; ti++) {
@@ -490,7 +565,7 @@ int main(int argc, char **argv) {
     summary[33] = (batt_dis_mwh > 0.0) ? (batt_dis_val / batt_dis_mwh) : 0.0;
     summary[34] = batt_peak_dis; summary[35] = batt_peak_chg; summary[36] = tot_eff_c;
 
-    /* ==================== PART 2: NEON-Tiled Hirth (2013) VRE Penetration Sweep ==================== */
+    /* ==================== PART 2: 4-Scenario (2x .2d) Hirth Sweep + Ring Buffer ==================== */
     const double min_nl = hdr.min_net_load_mw;
     const double p_floor = hdr.price_floor;
     const double p_cap = hdr.price_cap;
@@ -505,43 +580,72 @@ int main(int argc, char **argv) {
         float64x2_t v_pfloor = vdupq_n_f64(p_floor);
         float64x2_t v_pcap = vdupq_n_f64(p_cap);
 
-        for (; k + 2U <= S; k += 2U) {
-            float64x2_t v_as = vld1q_f64(alpha_solar + k);
-            float64x2_t v_aw = vld1q_f64(alpha_wind + k);
-            float64x2_t sv = v_zero, sd = v_zero, su = v_zero, zc = v_zero;
-            float64x2_t sdp_fix = v_zero, sdp_adj = v_zero, sp_adj = v_zero;
-            float64x2_t max_r3 = v_zero;
-            float64x2_t p1 = v_zero, p2 = v_zero, p3 = v_zero;
+        for (; k + 4U <= S; k += 4U) {
+            float64x2_t as0 = vld1q_f64(alpha_solar + k), as1 = vld1q_f64(alpha_solar + k + 2U);
+            float64x2_t aw0 = vld1q_f64(alpha_wind + k), aw1 = vld1q_f64(alpha_wind + k + 2U);
+            float64x2_t sv0 = v_zero, sv1 = v_zero, sd0 = v_zero, sd1 = v_zero;
+            float64x2_t su0 = v_zero, su1 = v_zero, zc0 = v_zero, zc1 = v_zero;
+            float64x2_t f0 = v_zero, f1 = v_zero, a0 = v_zero, a1 = v_zero;
+            float64x2_t pa0 = v_zero, pa1 = v_zero, r3_0 = v_zero, r3_1 = v_zero;
+            float64x2_t ring0[4] = {v_zero, v_zero, v_zero, v_zero};
+            float64x2_t ring1[4] = {v_zero, v_zero, v_zero, v_zero};
 
             for (size_t i = 0; i < T; i++) {
-                float64x2_t v = vfmaq_f64(vmulq_f64(v_as, vdupq_n_f64(s_pot[i])), v_aw, vdupq_n_f64(w_pot[i]));
-                float64x2_t r_raw = vsubq_f64(vdupq_n_f64(load_mw[i]), v);
-                float64x2_t u = vmaxq_f64(vsubq_f64(v_minnl, r_raw), v_zero);
-                float64x2_t r_cl = vaddq_f64(r_raw, u);
-                float64x2_t d = vmaxq_f64(vsubq_f64(v, u), v_zero);
+                const Hot2Rec rec = hot2[i];
+                float64x2_t v_sp = vdupq_n_f64(rec.s_pot);
+                float64x2_t v_wp = vdupq_n_f64(rec.w_pot);
+                float64x2_t v_ld = vdupq_n_f64(rec.load);
+                float64x2_t v0 = vfmaq_f64(vmulq_f64(as0, v_sp), aw0, v_wp);
+                float64x2_t v1 = vfmaq_f64(vmulq_f64(as1, v_sp), aw1, v_wp);
 
-                sv = vaddq_f64(sv, v);
-                sd = vaddq_f64(sd, d);
-                su = vaddq_f64(su, u);
-                zc = vaddq_f64(zc, vbslq_f64(vcleq_f64(u, v_zero), v_one, v_zero));
+                float64x2_t r0 = vsubq_f64(v_ld, v0);
+                float64x2_t r1 = vsubq_f64(v_ld, v1);
+                /* Enforce 0 <= u <= v so delivered + curtailed == potential_vre for any min_nl */
+                float64x2_t u0 = vminq_f64(v0, vmaxq_f64(vsubq_f64(v_minnl, r0), v_zero));
+                float64x2_t u1 = vminq_f64(v1, vmaxq_f64(vsubq_f64(v_minnl, r1), v_zero));
+                float64x2_t rc0 = vaddq_f64(r0, u0);
+                float64x2_t rc1 = vaddq_f64(r1, u1);
+                float64x2_t d0 = vsubq_f64(v0, u0);
+                float64x2_t d1 = vsubq_f64(v1, u1);
 
+                sv0 = vaddq_f64(sv0, v0); sv1 = vaddq_f64(sv1, v1);
+                sd0 = vaddq_f64(sd0, d0); sd1 = vaddq_f64(sd1, d1);
+                su0 = vaddq_f64(su0, u0); su1 = vaddq_f64(su1, u1);
+                zc0 = vaddq_f64(zc0, vbslq_f64(vcleq_f64(u0, v_zero), v_one, v_zero));
+                zc1 = vaddq_f64(zc1, vbslq_f64(vcleq_f64(u1, v_zero), v_one, v_zero));
+
+                size_t cur_slot = i & 3U;
                 if (i >= 3U) {
-                    max_r3 = vmaxq_f64(max_r3, vsubq_f64(r_cl, p3));
+                    size_t prev_slot = (i + 1U) & 3U;
+                    r3_0 = vmaxq_f64(r3_0, vsubq_f64(rc0, ring0[prev_slot]));
+                    r3_1 = vmaxq_f64(r3_1, vsubq_f64(rc1, ring1[prev_slot]));
                 }
-                p3 = p2; p2 = p1; p1 = r_cl;
+                ring0[cur_slot] = rc0;
+                ring1[cur_slot] = rc1;
 
-                float64x2_t pt = vdupq_n_f64(price_usd[i]);
-                sdp_fix = vfmaq_f64(sdp_fix, d, pt);
-                float64x2_t pa = vfmaq_f64(pt, v_beta, vsubq_f64(r_cl, vdupq_n_f64(net_load[i])));
-                pa = vminq_f64(v_pcap, vmaxq_f64(v_pfloor, pa));
-                sp_adj = vaddq_f64(sp_adj, pa);
-                sdp_adj = vfmaq_f64(sdp_adj, d, pa);
+                float64x2_t v_nl = vdupq_n_f64(rec.nl);
+                float64x2_t v_pt = vdupq_n_f64(rec.price);
+                f0 = vfmaq_f64(f0, d0, v_pt);
+                f1 = vfmaq_f64(f1, d1, v_pt);
+
+                float64x2_t pad0 = vminq_f64(v_pcap, vmaxq_f64(v_pfloor, vfmaq_f64(v_pt, v_beta, vsubq_f64(rc0, v_nl))));
+                float64x2_t pad1 = vminq_f64(v_pcap, vmaxq_f64(v_pfloor, vfmaq_f64(v_pt, v_beta, vsubq_f64(rc1, v_nl))));
+                pa0 = vaddq_f64(pa0, pad0);
+                pa1 = vaddq_f64(pa1, pad1);
+                a0 = vfmaq_f64(a0, d0, pad0);
+                a1 = vfmaq_f64(a1, d1, pad1);
             }
 
-            double a_sv[2], a_sd[2], a_su[2], a_zc[2], a_r3[2], a_f[2], a_a[2], a_pa[2];
-            vst1q_f64(a_sv, sv); vst1q_f64(a_sd, sd); vst1q_f64(a_su, su); vst1q_f64(a_zc, zc);
-            vst1q_f64(a_r3, max_r3); vst1q_f64(a_f, sdp_fix); vst1q_f64(a_a, sdp_adj); vst1q_f64(a_pa, sp_adj);
-            for (size_t lane = 0; lane < 2U; lane++) {
+            double a_sv[4], a_sd[4], a_su[4], a_zc[4], a_r3[4], a_f[4], a_a[4], a_pa[4];
+            vst1q_f64(a_sv, sv0); vst1q_f64(a_sv + 2, sv1);
+            vst1q_f64(a_sd, sd0); vst1q_f64(a_sd + 2, sd1);
+            vst1q_f64(a_su, su0); vst1q_f64(a_su + 2, su1);
+            vst1q_f64(a_zc, zc0); vst1q_f64(a_zc + 2, zc1);
+            vst1q_f64(a_r3, r3_0); vst1q_f64(a_r3 + 2, r3_1);
+            vst1q_f64(a_f, f0); vst1q_f64(a_f + 2, f1);
+            vst1q_f64(a_a, a0); vst1q_f64(a_a + 2, a1);
+            vst1q_f64(a_pa, pa0); vst1q_f64(a_pa + 2, pa1);
+            for (size_t lane = 0; lane < 4U; lane++) {
                 double *o = scen_out + (k + lane) * SCEN_COLS;
                 double cap_fix = (a_sd[lane] > 0.0) ? (a_f[lane] / a_sd[lane]) : 0.0;
                 double pb_adj = a_pa[lane] * inv_T;
@@ -563,20 +667,26 @@ int main(int argc, char **argv) {
     for (; k < S; k++) {
         double as = alpha_solar[k], aw = alpha_wind[k];
         double sv = 0.0, sd = 0.0, su = 0.0, zc = 0.0, sdp_fix = 0.0, sdp_adj = 0.0, sp_adj = 0.0;
-        double max_r3 = 0.0, p1 = 0.0, p2 = 0.0, p3 = 0.0;
+        double max_r3 = 0.0;
+        double ring[4] = {0.0, 0.0, 0.0, 0.0};
         for (size_t i = 0; i < T; i++) {
-            double v = as * s_pot[i] + aw * w_pot[i];
-            double r_raw = load_mw[i] - v;
+            const Hot2Rec rec = hot2[i];
+            double v = as * rec.s_pot + aw * rec.w_pot;
+            double r_raw = rec.load - v;
             double u = (min_nl - r_raw > 0.0) ? (min_nl - r_raw) : 0.0;
+            if (u > v) u = v;
             double r_cl = r_raw + u;
-            double d = (v - u > 0.0) ? (v - u) : 0.0;
+            double d = v - u;
             sv += v; sd += d; su += u;
             if (u <= 0.0) zc += 1.0;
-            if (i >= 3U && r_cl - p3 > max_r3) max_r3 = r_cl - p3;
-            p3 = p2; p2 = p1; p1 = r_cl;
-            double pt = price_usd[i];
+            if (i >= 3U) {
+                double ramp = r_cl - ring[(i + 1U) & 3U];
+                if (ramp > max_r3) max_r3 = ramp;
+            }
+            ring[i & 3U] = r_cl;
+            double pt = rec.price;
             sdp_fix += d * pt;
-            double pa = pt + ols_beta * (r_cl - net_load[i]);
+            double pa = pt + ols_beta * (r_cl - rec.nl);
             if (pa < p_floor) pa = p_floor;
             if (pa > p_cap) pa = p_cap;
             sp_adj += pa; sdp_adj += d * pa;
@@ -593,7 +703,7 @@ int main(int argc, char **argv) {
         o[9] = (pb_adj != 0.0) ? (cap_adj / pb_adj) : 0.0;
     }
 
-    /* ==================== PART 3: NEON-Tiled 1,024-Design Battery Sweep ==================== */
+    /* ==================== PART 3: 8-Design (4x .2d) Battery Sweep + Algebraic SoC ==================== */
     for (size_t j = 0; j < B; j++) {
         inv_eta_c[j] = 1.0 / eta_c[j];
         inv_eta_d[j] = 1.0 / eta_d[j];
@@ -605,63 +715,108 @@ int main(int argc, char **argv) {
         float64x2_t v_zero = vdupq_n_f64(0.0);
         float64x2_t v_neg_big = vdupq_n_f64(-1e300);
 
-        for (; j + 4U <= B; j += 4U) {
+        for (; j + 8U <= B; j += 8U) {
             float64x2_t pm0 = vld1q_f64(p_max + j), pm1 = vld1q_f64(p_max + j + 2);
+            float64x2_t pm2 = vld1q_f64(p_max + j + 4), pm3 = vld1q_f64(p_max + j + 6);
             float64x2_t em0 = vld1q_f64(e_max + j), em1 = vld1q_f64(e_max + j + 2);
+            float64x2_t em2 = vld1q_f64(e_max + j + 4), em3 = vld1q_f64(e_max + j + 6);
             float64x2_t ec0 = vld1q_f64(eta_c + j), ec1 = vld1q_f64(eta_c + j + 2);
+            float64x2_t ec2 = vld1q_f64(eta_c + j + 4), ec3 = vld1q_f64(eta_c + j + 6);
             float64x2_t iec0 = vld1q_f64(inv_eta_c + j), iec1 = vld1q_f64(inv_eta_c + j + 2);
+            float64x2_t iec2 = vld1q_f64(inv_eta_c + j + 4), iec3 = vld1q_f64(inv_eta_c + j + 6);
             float64x2_t ed0 = vld1q_f64(eta_d + j), ed1 = vld1q_f64(eta_d + j + 2);
+            float64x2_t ed2 = vld1q_f64(eta_d + j + 4), ed3 = vld1q_f64(eta_d + j + 6);
             float64x2_t ied0 = vld1q_f64(inv_eta_d + j), ied1 = vld1q_f64(inv_eta_d + j + 2);
+            float64x2_t ied2 = vld1q_f64(inv_eta_d + j + 4), ied3 = vld1q_f64(inv_eta_d + j + 6);
             float64x2_t th0 = vld1q_f64(theta_dis + j), th1 = vld1q_f64(theta_dis + j + 2);
+            float64x2_t th2 = vld1q_f64(theta_dis + j + 4), th3 = vld1q_f64(theta_dis + j + 6);
 
-            float64x2_t soc0 = v_zero, soc1 = v_zero;
-            float64x2_t rec0 = v_zero, rec1 = v_zero;
-            float64x2_t dis0 = v_zero, dis1 = v_zero;
-            float64x2_t pk0 = v_neg_big, pk1 = v_neg_big;
-            float64x2_t arb0 = v_zero, arb1 = v_zero;
+            float64x2_t soc0 = v_zero, soc1 = v_zero, soc2 = v_zero, soc3 = v_zero;
+            float64x2_t rec0 = v_zero, rec1 = v_zero, rec2 = v_zero, rec3 = v_zero;
+            float64x2_t dis0 = v_zero, dis1 = v_zero, dis2 = v_zero, dis3 = v_zero;
+            float64x2_t pk0 = v_neg_big, pk1 = v_neg_big, pk2 = v_neg_big, pk3 = v_neg_big;
+            float64x2_t arb0 = v_zero, arb1 = v_zero, arb2 = v_zero, arb3 = v_zero;
 
             for (size_t i = 0; i < T; i++) {
-                double ct = c_eff[i];
-                double nl = net_load[i];
-                double pt = price_usd[i];
-                float64x2_t v_nl = vdupq_n_f64(nl);
-                float64x2_t v_pt = vdupq_n_f64(pt);
+                const Hot3Rec rec = hot3[i];
+                double ct = rec.c_eff;
+                float64x2_t v_nl = vdupq_n_f64(rec.nl);
+                float64x2_t v_pt = vdupq_n_f64(rec.price);
                 if (ct > 0.0) {
+                    /* Algebraic 5-cycle SoC charge recurrence */
                     float64x2_t v_ct = vdupq_n_f64(ct);
-                    float64x2_t hr0 = vmulq_f64(vsubq_f64(em0, soc0), iec0);
-                    float64x2_t hr1 = vmulq_f64(vsubq_f64(em1, soc1), iec1);
-                    float64x2_t ch0 = vminq_f64(v_ct, vminq_f64(pm0, hr0));
-                    float64x2_t ch1 = vminq_f64(v_ct, vminq_f64(pm1, hr1));
-                    soc0 = vminq_f64(em0, vfmaq_f64(soc0, ch0, ec0));
-                    soc1 = vminq_f64(em1, vfmaq_f64(soc1, ch1, ec1));
-                    rec0 = vaddq_f64(rec0, ch0);
-                    rec1 = vaddq_f64(rec1, ch1);
-                    arb0 = vfmsq_f64(arb0, ch0, v_pt);
-                    arb1 = vfmsq_f64(arb1, ch1, v_pt);
                     pk0 = vmaxq_f64(pk0, v_nl);
                     pk1 = vmaxq_f64(pk1, v_nl);
+                    pk2 = vmaxq_f64(pk2, v_nl);
+                    pk3 = vmaxq_f64(pk3, v_nl);
+
+                    float64x2_t ac0 = vmulq_f64(vminq_f64(v_ct, pm0), ec0);
+                    float64x2_t ac1 = vmulq_f64(vminq_f64(v_ct, pm1), ec1);
+                    float64x2_t ac2 = vmulq_f64(vminq_f64(v_ct, pm2), ec2);
+                    float64x2_t ac3 = vmulq_f64(vminq_f64(v_ct, pm3), ec3);
+
+                    float64x2_t sn0 = vminq_f64(em0, vaddq_f64(soc0, ac0));
+                    float64x2_t sn1 = vminq_f64(em1, vaddq_f64(soc1, ac1));
+                    float64x2_t sn2 = vminq_f64(em2, vaddq_f64(soc2, ac2));
+                    float64x2_t sn3 = vminq_f64(em3, vaddq_f64(soc3, ac3));
+
+                    float64x2_t ch0 = vmulq_f64(vsubq_f64(sn0, soc0), iec0);
+                    float64x2_t ch1 = vmulq_f64(vsubq_f64(sn1, soc1), iec1);
+                    float64x2_t ch2 = vmulq_f64(vsubq_f64(sn2, soc2), iec2);
+                    float64x2_t ch3 = vmulq_f64(vsubq_f64(sn3, soc3), iec3);
+
+                    soc0 = sn0; soc1 = sn1; soc2 = sn2; soc3 = sn3;
+                    rec0 = vaddq_f64(rec0, ch0);
+                    rec1 = vaddq_f64(rec1, ch1);
+                    rec2 = vaddq_f64(rec2, ch2);
+                    rec3 = vaddq_f64(rec3, ch3);
+                    arb0 = vfmsq_f64(arb0, ch0, v_pt);
+                    arb1 = vfmsq_f64(arb1, ch1, v_pt);
+                    arb2 = vfmsq_f64(arb2, ch2, v_pt);
+                    arb3 = vfmsq_f64(arb3, ch3, v_pt);
                 } else {
-                    float64x2_t nd0 = vmaxq_f64(vsubq_f64(v_nl, th0), v_zero);
-                    float64x2_t nd1 = vmaxq_f64(vsubq_f64(v_nl, th1), v_zero);
-                    float64x2_t d0 = vminq_f64(vminq_f64(nd0, pm0), vmulq_f64(soc0, ed0));
-                    float64x2_t d1 = vminq_f64(vminq_f64(nd1, pm1), vmulq_f64(soc1, ed1));
-                    soc0 = vmaxq_f64(v_zero, vfmsq_f64(soc0, d0, ied0));
-                    soc1 = vmaxq_f64(v_zero, vfmsq_f64(soc1, d1, ied1));
+                    /* Algebraic 5-cycle SoC discharge recurrence */
+                    float64x2_t w0 = vminq_f64(vmaxq_f64(vsubq_f64(v_nl, th0), v_zero), pm0);
+                    float64x2_t w1 = vminq_f64(vmaxq_f64(vsubq_f64(v_nl, th1), v_zero), pm1);
+                    float64x2_t w2 = vminq_f64(vmaxq_f64(vsubq_f64(v_nl, th2), v_zero), pm2);
+                    float64x2_t w3 = vminq_f64(vmaxq_f64(vsubq_f64(v_nl, th3), v_zero), pm3);
+
+                    float64x2_t ds0 = vminq_f64(vmulq_f64(w0, ied0), soc0);
+                    float64x2_t ds1 = vminq_f64(vmulq_f64(w1, ied1), soc1);
+                    float64x2_t ds2 = vminq_f64(vmulq_f64(w2, ied2), soc2);
+                    float64x2_t ds3 = vminq_f64(vmulq_f64(w3, ied3), soc3);
+
+                    soc0 = vsubq_f64(soc0, ds0);
+                    soc1 = vsubq_f64(soc1, ds1);
+                    soc2 = vsubq_f64(soc2, ds2);
+                    soc3 = vsubq_f64(soc3, ds3);
+
+                    float64x2_t d0 = vmulq_f64(ds0, ed0);
+                    float64x2_t d1 = vmulq_f64(ds1, ed1);
+                    float64x2_t d2 = vmulq_f64(ds2, ed2);
+                    float64x2_t d3 = vmulq_f64(ds3, ed3);
+
                     dis0 = vaddq_f64(dis0, d0);
                     dis1 = vaddq_f64(dis1, d1);
-                    arb0 = vfmaq_f64(arb0, d0, v_pt);
-                    arb1 = vfmaq_f64(arb1, d1, v_pt);
+                    dis2 = vaddq_f64(dis2, d2);
+                    dis3 = vaddq_f64(dis3, d3);
                     pk0 = vmaxq_f64(pk0, vsubq_f64(v_nl, d0));
                     pk1 = vmaxq_f64(pk1, vsubq_f64(v_nl, d1));
+                    pk2 = vmaxq_f64(pk2, vsubq_f64(v_nl, d2));
+                    pk3 = vmaxq_f64(pk3, vsubq_f64(v_nl, d3));
+                    arb0 = vfmaq_f64(arb0, d0, v_pt);
+                    arb1 = vfmaq_f64(arb1, d1, v_pt);
+                    arb2 = vfmaq_f64(arb2, d2, v_pt);
+                    arb3 = vfmaq_f64(arb3, d3, v_pt);
                 }
             }
 
-            double r[4], td[4], pk[4], ar[4];
-            vst1q_f64(r, rec0); vst1q_f64(r + 2, rec1);
-            vst1q_f64(td, dis0); vst1q_f64(td + 2, dis1);
-            vst1q_f64(pk, pk0); vst1q_f64(pk + 2, pk1);
-            vst1q_f64(ar, arb0); vst1q_f64(ar + 2, arb1);
-            for (size_t lane = 0; lane < 4U; lane++) {
+            double r[8], td[8], pk[8], ar[8];
+            vst1q_f64(r, rec0); vst1q_f64(r + 2, rec1); vst1q_f64(r + 4, rec2); vst1q_f64(r + 6, rec3);
+            vst1q_f64(td, dis0); vst1q_f64(td + 2, dis1); vst1q_f64(td + 4, dis2); vst1q_f64(td + 6, dis3);
+            vst1q_f64(pk, pk0); vst1q_f64(pk + 2, pk1); vst1q_f64(pk + 4, pk2); vst1q_f64(pk + 6, pk3);
+            vst1q_f64(ar, arb0); vst1q_f64(ar + 2, arb1); vst1q_f64(ar + 4, arb2); vst1q_f64(ar + 6, arb3);
+            for (size_t lane = 0; lane < 8U; lane++) {
                 double *o = batt_out + (j + lane) * BATT_COLS;
                 double em = e_max[j + lane];
                 double rem = tot_eff_c - r[lane];
@@ -683,23 +838,24 @@ int main(int argc, char **argv) {
         double ed = eta_d[j], ied = inv_eta_d[j], th = theta_dis[j];
         double soc = 0.0, rec = 0.0, tdis = 0.0, peak = -1e300, arb = 0.0;
         for (size_t i = 0; i < T; i++) {
-            double ct = c_eff[i], nl = net_load[i], pt = price_usd[i];
+            const Hot3Rec hr_rec = hot3[i];
+            double ct = hr_rec.c_eff, nl = hr_rec.nl, pt = hr_rec.price;
             if (ct > 0.0) {
-                double hr = (em - soc) * iec;
-                double ch = (pm < hr) ? pm : hr;
-                if (ct < ch) ch = ct;
-                soc += ch * ec;
-                if (soc > em) soc = em;
+                double p_av = (ct < pm) ? ct : pm;
+                double sn = soc + p_av * ec;
+                if (sn > em) sn = em;
+                double ch = (sn - soc) * iec;
+                soc = sn;
                 rec += ch; arb -= ch * pt;
                 if (nl > peak) peak = nl;
             } else {
                 double need = nl - th;
                 if (need < 0.0) need = 0.0;
                 double want = (need < pm) ? need : pm;
-                double avail = soc * ed;
-                double dis = (want < avail) ? want : avail;
-                soc -= dis * ied;
-                if (soc < 0.0) soc = 0.0;
+                double draw_want = want * ied;
+                double draw_soc = (draw_want < soc) ? draw_want : soc;
+                soc -= draw_soc;
+                double dis = draw_soc * ed;
                 tdis += dis; arb += dis * pt;
                 double nla = nl - dis;
                 if (nla > peak) peak = nla;

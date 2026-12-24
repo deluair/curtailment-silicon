@@ -1,12 +1,14 @@
 /*
- * curtailment_c.c -- Matched Scalar-C baseline for curtailment-silicon
+ * curtailment_c.c -- Matched FAIR Scalar-C baseline for curtailment-silicon
  *                    (compiled with -O3 -fno-tree-vectorize -fno-slp-vectorize -mcpu=native
  *                     -Wall -Wextra -Werror).
  *
  * Implements the EXACT same CURT0001/CRTO0001 protocol, private-copy input reading,
  * strict input/output finiteness validation (rejecting NaN and +/-Inf), zero-TOCTOU
  * output writer (open without O_TRUNC + fstat64 alias check + ftruncate + checked close),
- * CNTVCT_EL0/CNTFRQ_EL0 timer boundaries, and mathematical algorithms as dist/curtailment_arm64.
+ * matched 4096-byte page pre-touch, fused 24B/40B AoS layouts, 4-slot ring buffer,
+ * algebraic 5-cycle SoC recurrence, and CNTVCT_EL0/CNTFRQ_EL0 timer boundaries as
+ * dist/curtailment_arm64.
  */
 
 #include <errno.h>
@@ -63,6 +65,20 @@ typedef struct {
     uint8_t pad[48];
 } CurtInputHeader;
 
+typedef struct {
+    double s_pot;
+    double w_pot;
+    double load;
+    double nl;
+    double price;
+} Hot2Rec;
+
+typedef struct {
+    double c_eff;
+    double nl;
+    double price;
+} Hot3Rec;
+
 static inline int is_finite_f64(double x) {
     uint64_t bits;
     memcpy(&bits, &x, sizeof(bits));
@@ -96,6 +112,16 @@ static inline uint64_t ticks_to_ns(uint64_t ticks, uint64_t freq) {
     uint64_t sec = ticks / freq;
     uint64_t rem = ticks % freq;
     return sec * 1000000000ULL + (rem * 1000000000ULL) / freq;
+}
+
+static void pretouch_pages(void *ptr, size_t nbytes) {
+    volatile uint8_t *p = (volatile uint8_t *)ptr;
+    for (size_t off = 0; off < nbytes; off += 4096U) {
+        p[off] = 0U;
+    }
+    if (nbytes > 0U) {
+        p[nbytes - 1U] = 0U;
+    }
 }
 
 static int check_finite_array(const double *a, size_t n) {
@@ -264,18 +290,32 @@ int main(int argc, char **argv) {
     uint8_t *out_buf = (uint8_t *)mmap(NULL, out_sz, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
     if (out_buf == MAP_FAILED) return EXIT_MMAP_FAIL;
 
-    /* Scratch buffers for derived hourly series + inverse efficiencies */
-    size_t scratch_doubles = 5U * T + 2U * B + 16U;
-    double *scratch = (double *)mmap(NULL, scratch_doubles * 8U, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
-    if (scratch == MAP_FAILED) return EXIT_MMAP_FAIL;
+    size_t t_even = (T + 1U) & ~1U;
+    size_t b_even = (B + 1U) & ~1U;
+    size_t scratch_bytes = (5U * t_even + 2U * b_even + 64U) * 8U +
+                           T * sizeof(Hot2Rec) + T * sizeof(Hot3Rec) + 128U;
+    uint8_t *scratch_raw = (uint8_t *)mmap(NULL, scratch_bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+    if (scratch_raw == MAP_FAILED) return EXIT_MMAP_FAIL;
 
-    double *net_load = scratch;
-    double *c_tot = net_load + T;
-    double *c_eff = c_tot + T;
-    double *s_pot = c_eff + T;
-    double *w_pot = s_pot + T;
-    double *inv_eta_c = w_pot + T;
-    double *inv_eta_d = inv_eta_c + B;
+    /* Matched 4096-byte page pre-touch prior to timer start */
+    pretouch_pages(out_buf, out_sz);
+    pretouch_pages(scratch_raw, scratch_bytes);
+
+    double *net_load = (double *)scratch_raw;
+    double *c_tot = net_load + t_even;
+    double *c_eff = c_tot + t_even;
+    double *s_pot = c_eff + t_even;
+    double *w_pot = s_pot + t_even;
+    uintptr_t p_after = (uintptr_t)(w_pot + t_even);
+    p_after = (p_after + 15U) & ~(uintptr_t)15U;
+    Hot2Rec *hot2 = (Hot2Rec *)p_after;
+    p_after = (uintptr_t)(hot2 + T);
+    p_after = (p_after + 15U) & ~(uintptr_t)15U;
+    Hot3Rec *hot3 = (Hot3Rec *)p_after;
+    p_after = (uintptr_t)(hot3 + T);
+    p_after = (p_after + 15U) & ~(uintptr_t)15U;
+    double *inv_eta_c = (double *)p_after;
+    double *inv_eta_d = inv_eta_c + b_even;
 
     double *summary = (double *)(out_buf + 64U);
     double *diurnal = (double *)(out_buf + OUTPUT_HDR_BYTES);
@@ -286,7 +326,7 @@ int main(int argc, char **argv) {
     uint64_t freq_hz = read_cntfrq();
     uint64_t t_start = read_cntvct();
 
-    /* ==================== PART 1: Curtailment Accounting, Valuation & Profiles ==================== */
+    /* ==================== PART 1: Curtailment Accounting, AoS Packing & Profiles ==================== */
     double tot_load = 0.0, tot_sol_g = 0.0, tot_wnd_g = 0.0;
     double tot_sol_c = 0.0, tot_wnd_c = 0.0, tot_loc_c = 0.0, tot_sys_c = 0.0, tot_eff_c = 0.0;
     double sum_p = 0.0, sum_nl = 0.0, sum_gsol_p = 0.0, sum_gwnd_p = 0.0;
@@ -312,12 +352,24 @@ int main(int argc, char **argv) {
         double ct = cs + cw;
         double nl = ld - gs - gw;
         double ce = cy + loc_w * cl;
+        double sp = gs + cs;
+        double wp = gw + cw;
 
         net_load[t] = nl;
         c_tot[t] = ct;
         c_eff[t] = ce;
-        s_pot[t] = gs + cs;
-        w_pot[t] = gw + cw;
+        s_pot[t] = sp;
+        w_pot[t] = wp;
+
+        hot2[t].s_pot = sp;
+        hot2[t].w_pot = wp;
+        hot2[t].load = ld;
+        hot2[t].nl = nl;
+        hot2[t].price = pt;
+
+        hot3[t].c_eff = ce;
+        hot3[t].nl = nl;
+        hot3[t].price = pt;
 
         tot_load += ld;
         tot_sol_g += gs;
@@ -451,7 +503,7 @@ int main(int argc, char **argv) {
     summary[35] = batt_peak_chg;
     summary[36] = tot_eff_c;
 
-    /* ==================== PART 2: Hirth (2013) VRE Penetration Sweep ==================== */
+    /* ==================== PART 2: Hirth (2013) VRE Penetration Sweep + Ring Buffer ==================== */
     const double min_nl = hdr.min_net_load_mw;
     const double p_floor = hdr.price_floor;
     const double p_cap = hdr.price_cap;
@@ -462,16 +514,17 @@ int main(int argc, char **argv) {
         double sv = 0.0, sd = 0.0, su = 0.0, zc = 0.0;
         double sdp_fix = 0.0, sdp_adj = 0.0, sp_adj = 0.0;
         double max_r3 = 0.0;
-        double prev1 = 0.0, prev2 = 0.0, prev3 = 0.0;
+        double ring[4] = {0.0, 0.0, 0.0, 0.0};
 
         for (size_t t = 0; t < T; t++) {
-            double v = as * s_pot[t] + aw * w_pot[t];
-            double r_raw = load_mw[t] - v;
+            const Hot2Rec rec = hot2[t];
+            double v = as * rec.s_pot + aw * rec.w_pot;
+            double r_raw = rec.load - v;
             double diff_u = min_nl - r_raw;
             double u = (diff_u > 0.0) ? diff_u : 0.0;
+            if (u > v) u = v;
             double r_cl = r_raw + u;
             double d = v - u;
-            if (d < 0.0) d = 0.0;
 
             sv += v;
             sd += d;
@@ -479,16 +532,14 @@ int main(int argc, char **argv) {
             if (u <= 0.0) zc += 1.0;
 
             if (t >= 3U) {
-                double ramp = r_cl - prev3;
+                double ramp = r_cl - ring[(t + 1U) & 3U];
                 if (ramp > max_r3) max_r3 = ramp;
             }
-            prev3 = prev2;
-            prev2 = prev1;
-            prev1 = r_cl;
+            ring[t & 3U] = r_cl;
 
-            double pt = price_usd[t];
+            double pt = rec.price;
             sdp_fix += d * pt;
-            double pa = pt + ols_beta * (r_cl - net_load[t]);
+            double pa = pt + ols_beta * (r_cl - rec.nl);
             if (pa < p_floor) pa = p_floor;
             if (pa > p_cap) pa = p_cap;
             sp_adj += pa;
@@ -511,7 +562,7 @@ int main(int argc, char **argv) {
         o[9] = (pb_adj != 0.0) ? (cap_adj / pb_adj) : 0.0;
     }
 
-    /* ==================== PART 3: 1,024-Design Battery Curtailment-Recovery Sweep ==================== */
+    /* ==================== PART 3: 1,024-Design Battery Sweep (Algebraic SoC) ==================== */
     for (size_t j = 0; j < B; j++) {
         inv_eta_c[j] = 1.0 / eta_c[j];
         inv_eta_d[j] = 1.0 / eta_d[j];
@@ -533,15 +584,16 @@ int main(int argc, char **argv) {
         double arb = 0.0;
 
         for (size_t t = 0; t < T; t++) {
-            double ct = c_eff[t];
-            double nl = net_load[t];
-            double pt = price_usd[t];
+            const Hot3Rec hrec = hot3[t];
+            double ct = hrec.c_eff;
+            double nl = hrec.nl;
+            double pt = hrec.price;
             if (ct > 0.0) {
-                double hr = (em - soc) * iec;
-                double ch = (pm < hr) ? pm : hr;
-                if (ct < ch) ch = ct;
-                soc += ch * ec;
-                if (soc > em) soc = em;
+                double p_av = (ct < pm) ? ct : pm;
+                double sn = soc + p_av * ec;
+                if (sn > em) sn = em;
+                double ch = (sn - soc) * iec;
+                soc = sn;
                 rec += ch;
                 arb -= ch * pt;
                 if (nl > peak) peak = nl;
@@ -549,10 +601,10 @@ int main(int argc, char **argv) {
                 double need = nl - th;
                 if (need < 0.0) need = 0.0;
                 double want = (need < pm) ? need : pm;
-                double avail = soc * ed;
-                double dis = (want < avail) ? want : avail;
-                soc -= dis * ied;
-                if (soc < 0.0) soc = 0.0;
+                double draw_want = want * ied;
+                double draw_soc = (draw_want < soc) ? draw_want : soc;
+                soc -= draw_soc;
+                double dis = draw_soc * ed;
                 tdis += dis;
                 arb += dis * pt;
                 double nla = nl - dis;

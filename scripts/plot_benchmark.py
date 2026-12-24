@@ -88,10 +88,10 @@ def make_benchmark_png(data: dict) -> pathlib.Path:
     _style_ax(ax, "1. Full-Year Latency (8,784h x 64 VRE + 1,024 Batt)")
     labels = [
         "Raw ARM64+NEON\n(8-design 4-pipe)",
-        "NEON-C Baseline\n(-O3 -mcpu=native)",
-        "Scalar-C Baseline\n(-fno-tree-vectorize)",
+        "Matched NEON-C\n(-O3 -mcpu=native)",
+        "Matched Scalar-C\n(-fno-tree-vectorize)",
         "Vectorized NumPy\n(1,024-wide/hr)",
-        "Pure Python Loop\n(per-design est.)",
+        "Pure Python Loop\n(batt-only, 32-des est.)",
     ]
     vals = [
         nat["arm64"]["median_ms"],
@@ -105,26 +105,26 @@ def make_benchmark_png(data: dict) -> pathlib.Path:
     bars = ax.barh(y_pos, vals, color=colors, height=0.58, edgecolor="#0d1117", linewidth=0.8)
     ax.set_xscale("log")
     ax.set_yticks(y_pos)
-    ax.set_yticklabels(labels, color=TEXT, fontsize=8.5)
+    ax.set_yticklabels(labels, color=TEXT, fontsize=8.3)
     ax.invert_yaxis()
     ax.set_xlabel("Median Compute Latency (ms, log scale — lower is better)", color=MUTED, fontsize=8.8)
-    ax.set_xlim(min(vals) * 0.65, max(vals) * 6.0)
+    ax.set_xlim(min(vals) * 0.65, max(vals) * 32.0)
 
     speed_tags = [
-        f"{vals[0]:.2f} ms  (1.0x)",
-        f"{vals[1]:.2f} ms  ({sp['arm64_vs_neon_c']:.2f}x slower)",
-        f"{vals[2]:.2f} ms  ({sp['arm64_vs_scalar_c']:.1f}x slower)",
-        f"{vals[3]:.1f} ms  ({sp['arm64_vs_numpy']:.1f}x slower)",
-        f"{vals[4]:,.0f} ms  ({sp['arm64_vs_python_loop']:,.0f}x slower)",
+        f"{vals[0]:.2f} ms (1.00x)",
+        f"{vals[1]:.2f} ms ({sp['arm64_vs_neon_c']:.2f}x)",
+        f"{vals[2]:.2f} ms ({sp['arm64_vs_scalar_c']:.1f}x)",
+        f"{vals[3]:.1f} ms ({sp['arm64_vs_numpy']:.0f}x)",
+        f"{vals[4]:,.0f} ms ({sp['arm64_vs_python_loop']:,.0f}x, batt-only)",
     ]
     for bar, tag in zip(bars, speed_tags):
         ax.text(
-            bar.get_width() * 1.12,
+            bar.get_width() * 1.14,
             bar.get_y() + bar.get_height() / 2.0,
             tag,
             color=TEXT,
             va="center",
-            fontsize=8.2,
+            fontsize=8.0,
             fontweight="bold",
         )
 
@@ -169,11 +169,13 @@ def make_benchmark_png(data: dict) -> pathlib.Path:
     ax.axhline(1.0, color=MUTED, linewidth=0.8, linestyle=":")
     ax.set_xlabel("VRE Fleet Scale Multiplier (Solar & Wind x Historical 2024)", color=MUTED, fontsize=8.8)
     ax.set_ylabel("VRE Capture Value Factor (P_cap / P_base)", color=CYAN, fontsize=8.8)
+    ax.set_ylim(-1.75, 1.68)
 
     ax3 = ax.twinx()
     ax3.plot(scales, curt_pct, color=CORAL, linewidth=2.0, linestyle="--", marker="^", markersize=4.5, label="Structural Surplus Curtailment (%)")
-    ax3.plot(scales, ramp_gw, color=AMBER, linewidth=1.8, linestyle="-.", label="Peak 3h Evening Ramp (GW/3h)")
-    ax3.set_ylabel("Curtailment (%)  /  Peak 3h Ramp (GW)", color=CORAL, fontsize=8.8)
+    ax3.plot(scales, ramp_gw, color=AMBER, linewidth=1.8, linestyle="-.", label="Max 3h Net-Load Ramp (GW/3h)")
+    ax3.set_ylabel("Curtailment (%)  /  Max 3h Ramp (GW)", color=CORAL, fontsize=8.8)
+    ax3.set_ylim(-2.0, 62.0)
     ax3.tick_params(colors=MUTED, labelsize=8.5)
     for spn in ax3.spines.values():
         spn.set_color(GRID)
@@ -181,8 +183,9 @@ def make_benchmark_png(data: dict) -> pathlib.Path:
     h1, l1 = ax.get_legend_handles_labels()
     h2, l2 = ax3.get_legend_handles_labels()
     ax.legend(
-        h1 + h2, l1 + l2, loc="lower left", bbox_to_anchor=(0.01, 0.02),
-        facecolor=BG, edgecolor=GRID, labelcolor=TEXT, fontsize=7.3, framealpha=0.92,
+        h1 + h2, l1 + l2, loc="upper center", bbox_to_anchor=(0.50, 0.99), ncol=2,
+        facecolor=BG, edgecolor=GRID, labelcolor=TEXT, fontsize=6.7, framealpha=0.95,
+        columnspacing=0.9, handlelength=1.8,
     )
 
     # ---------------- Panel 4: Battery Curtailment Recovery Pareto Frontier ----------------
@@ -251,10 +254,10 @@ def make_header_jpg(data: dict) -> pathlib.Path:
 
     # 4 clean metric cards directly from benchmark_results.json
     cards = [
-        ("RAW ARM64+NEON", f"{b24['native']['arm64']['median_ms']:.2f} ms", f"{sp['arm64_vs_neon_c']:.2f}x faster than NEON-C", GREEN),
+        ("RAW ARM64+NEON", f"{b24['native']['arm64']['median_ms']:.2f} ms", f"{sp['arm64_vs_neon_c']:.2f}x NEON-C | {sp['arm64_vs_scalar_c']:.1f}x Scalar-C", GREEN),
         ("BINARY FOOTPRINT", f"{arm['total_bytes']:,} B", f"{arm['neon_2d_count']} NEON .2d ops | 0 libc", CYAN),
         ("CAISO 2024 CURTAILED", f"{s24['total_curt_mwh']/1e6:.2f} TWh", f"{s24['local_curt_share']*100:.1f}% Local | VF_sol={s24['solar_value_factor']:.2f}", AMBER),
-        ("THROUGHPUT", f"{b24['throughput_m_battery_hours_per_sec']['arm64']:,.0f} M/s", f"{sp['arm64_vs_python_loop']:,.0f}x vs Python loop", PURPLE),
+        ("THROUGHPUT", f"{b24['throughput_m_battery_hours_per_sec']['arm64']:,.0f} M/s", f"{sp['arm64_vs_numpy']:.0f}x NumPy | {sp['arm64_vs_python_loop']:,.0f}x Py batt", PURPLE),
     ]
     for i, (k, val, sub, col) in enumerate(cards):
         x0 = 0.65 + i * 3.75

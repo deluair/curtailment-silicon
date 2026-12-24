@@ -778,6 +778,10 @@ class Arm64Asm:
         """EOR Vd.16B, Vn.16B, Vm.16B (zero a 128-bit NEON register with vd==vn==vm)."""
         self.emit(0x6E201C00 | (_check_reg(vm) << 16) | (_check_reg(vn) << 5) | _check_reg(vd))
 
+    def movi_2d_zero(self, vd: int) -> None:
+        """MOVI Vd.2D, #0 (dependency-breaking zero idiom on Apple Silicon)."""
+        self.emit(0x6F00E400 | _check_reg(vd))
+
     def and_v16b(self, vd: int, vn: int, vm: int) -> None:
         """AND Vd.16B, Vn.16B, Vm.16B."""
         self.emit(0x4E201C00 | (_check_reg(vm) << 16) | (_check_reg(vn) << 5) | _check_reg(vd))
@@ -927,6 +931,10 @@ class Arm64Asm:
         """FCMGE Vd.2D, Vn.2D, Vm.2D (2x FP64 greater-than-or-equal mask)."""
         self.emit(0x6E60E400 | (_check_reg(vm) << 16) | (_check_reg(vn) << 5) | _check_reg(vd))
 
+    def fcmle_2d_zero(self, vd: int, vn: int) -> None:
+        """FCMLE Vd.2D, Vn.2D, #0.0 (2x FP64 less-than-or-equal-to-zero mask)."""
+        self.emit(0x6EE0D800 | (_check_reg(vn) << 5) | _check_reg(vd))
+
     def bsl_16b(self, vd: int, vn: int, vm: int) -> None:
         """BSL Vd.16B, Vn.16B, Vm.16B (bitwise select: Vd ? Vn : Vm)."""
         self.emit(0x6E601C00 | (_check_reg(vm) << 16) | (_check_reg(vn) << 5) | _check_reg(vd))
@@ -957,6 +965,27 @@ class Arm64Asm:
     def fmin_2d(self, vd: int, vn: int, vm: int) -> None:
         """FMIN Vd.2D, Vn.2D, Vm.2D."""
         self.emit(0x4EE0F400 | (_check_reg(vm) << 16) | (_check_reg(vn) << 5) | _check_reg(vd))
+
+    def ld1r_2d(self, vt: int, rn: int) -> None:
+        """LD1R {Vt.2D}, [Xn] (load single FP64 and replicate across both lanes)."""
+        self.emit(0x4D40CC00 | (_check_reg(rn) << 5) | _check_reg(vt))
+
+    def fmla_2d_elem0(self, vd: int, vn: int, vm: int) -> None:
+        """FMLA Vd.2D, Vn.2D, Vm.D[0] (fused multiply-add by scalar lane 0)."""
+        self.emit(0x4FC01000 | (_check_reg(vm) << 16) | (_check_reg(vn) << 5) | _check_reg(vd))
+
+    def fmls_2d_elem0(self, vd: int, vn: int, vm: int) -> None:
+        """FMLS Vd.2D, Vn.2D, Vm.D[0] (fused multiply-subtract by scalar lane 0)."""
+        self.emit(0x4FC05000 | (_check_reg(vm) << 16) | (_check_reg(vn) << 5) | _check_reg(vd))
+
+    def fmul_2d_elem0(self, vd: int, vn: int, vm: int) -> None:
+        """FMUL Vd.2D, Vn.2D, Vm.D[0] (multiply by scalar lane 0)."""
+        self.emit(0x4FC09000 | (_check_reg(vm) << 16) | (_check_reg(vn) << 5) | _check_reg(vd))
+
+    def align_code(self, align_bytes: int = 16) -> None:
+        """Pad code stream with NOPs to align_bytes boundary for clean fetch groups."""
+        while (len(self.words) * 4) % align_bytes != 0:
+            self.nop()
 
     def fmax_d(self, dd: int, dn: int, dm: int) -> None:
         """FMAX Dd, Dn, Dm (IEEE-754 scalar FP64 max; propagates NaN)."""

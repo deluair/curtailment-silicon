@@ -7,6 +7,9 @@ import json
 import pathlib
 import re
 import subprocess
+import tempfile
+
+from scripts.fetch_data import do_verify
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 BIN_PATH = REPO_ROOT / "dist" / "curtailment_arm64"
@@ -39,7 +42,24 @@ def test_disassembly_neon_and_safety_guards() -> None:
         m = inst_re.match(ln)
         if m:
             parsed.append((m.group(1).lower(), (m.group(2) or "").lower(), ln))
-    assert len(parsed) >= 500, f"Unexpectedly small instruction count: {len(parsed)}"
+
+    # Exact instruction-count parity against Mach-O __text section size (no undecoded words)
+    otool_l = subprocess.run(["otool", "-l", str(BIN_PATH)], capture_output=True, text=True, check=True, timeout=10)
+    text_sz = 0
+    cur_sect = ""
+    for ln in otool_l.stdout.splitlines():
+        s = ln.strip()
+        if s.startswith("sectname "):
+            cur_sect = s.split()[1]
+        elif s.startswith("size ") and cur_sect == "__text":
+            text_sz = int(s.split()[1], 16)
+            break
+    assert text_sz > 0 and text_sz % 4 == 0
+    assert len(parsed) == text_sz // 4, f"Decoded {len(parsed)} insns != __text words {text_sz // 4}"
+
+    # Explicitly reject undefined / undecoded opcodes
+    bad_undef = [ln for mn, _, ln in parsed if mn in {"udf", ".long", ".word"}]
+    assert not bad_undef, "Undecoded / UDF instructions found:\n" + "\n".join(bad_undef[:10])
 
     # Genuine 128-bit NEON FP64 vector opcodes (Apple otool prints `fadd.2d v0, ...`; objdump prints `fadd v0.2d, ...`)
     neon_ops = [ln for mn, ops, ln in parsed if ".2d" in mn or ".2d" in ops]
@@ -49,6 +69,18 @@ def test_disassembly_neon_and_safety_guards() -> None:
     forbidden_mnemonics = {"fmaxnm", "fminnm", "b.lt", "b.le"}
     bad_fp = [ln for mn, _, ln in parsed if mn in forbidden_mnemonics]
     assert not bad_fp, "Forbidden FP instructions found:\n" + "\n".join(bad_fp[:10])
+
+    # Darwin ARM64 ABI frame-pointer (x29/fp) discipline: only touched in valid frame prologue/epilogue
+    bad_fp_reg: list[str] = []
+    for mn, ops, ln in parsed:
+        if re.search(r"\b(x29|w29|fp)\b", ops):
+            is_valid_frame = (
+                (mn in {"stp", "ldp"} and re.search(r"\b(x29|fp)\s*,\s*(x30|lr)\b", ops))
+                or (mn == "add" and re.search(r"^(x29|fp)\s*,\s*sp\b", ops))
+            )
+            if not is_valid_frame:
+                bad_fp_reg.append(ln)
+    assert not bad_fp_reg, "Darwin ABI x29/fp misuse found:\n" + "\n".join(bad_fp_reg[:10])
 
     # Reg-31 / SP / XZR / WZR operand misuse scan on actual mnemonic+operands
     bad_r31: list[str] = []
@@ -102,6 +134,19 @@ def test_manifest_pinned_hashes_readonly() -> None:
         )
 
 
+def test_duplicate_json_key_rejected_in_manifest_verify() -> None:
+    raw = (REPO_ROOT / "data" / "manifest.json").read_text(encoding="utf-8")
+    # Inject a duplicate "data/caiso_2024.bin" key inside "files"
+    dup_entry = '"data/caiso_2024.bin": {"bytes": 0, "sha256": "0000"}, '
+    idx = raw.index('"data/caiso_2024.bin"')
+    tampered = raw[:idx] + dup_entry + raw[idx:]
+    with tempfile.TemporaryDirectory() as td:
+        tmp_manifest = pathlib.Path(td) / "manifest_dup.json"
+        tmp_manifest.write_text(tampered, encoding="utf-8")
+        rc = do_verify(manifest_path=tmp_manifest)
+        assert rc == 1, f"Expected duplicate-key manifest to fail with rc=1, got {rc}"
+
+
 def test_zero_workflows_and_zero_personal_leaks() -> None:
     wf_dir = REPO_ROOT / ".github" / "workflows"
     assert not wf_dir.exists(), ".github/workflows must not exist (CI Local rule)"
@@ -113,17 +158,19 @@ def test_zero_workflows_and_zero_personal_leaks() -> None:
         + r"\b(" + r"dulal" + r"m[45]|" + r"mac" + r"mini|" + r"agent" + r"box[23]?)\b|"
         + r"dot" + r"files"
     )
-    exts = {".py", ".c", ".h", ".md", ".toml", ".json", ".sh"}
+    skip_suffixes = {".bin", ".png", ".jpg", ".jpeg", ".gif", ".ico", ".pdf"}
+    tracked = subprocess.run(
+        ["git", "ls-files"], cwd=REPO_ROOT, capture_output=True, text=True, check=True, timeout=10
+    ).stdout.splitlines()
     leaks: list[str] = []
-    for p in REPO_ROOT.rglob("*"):
-        if not p.is_file() or p.suffix not in exts:
-            continue
-        if any(part in {".git", "build", "__pycache__", ".pytest_cache", ".venv"} for part in p.parts):
+    for rel in tracked:
+        p = REPO_ROOT / rel
+        if not p.is_file() or p.suffix.lower() in skip_suffixes or rel == "dist/curtailment_arm64":
             continue
         text = p.read_text(encoding="utf-8", errors="ignore")
         for idx, line in enumerate(text.splitlines(), 1):
             if leak_re.search(line):
-                leaks.append(f"{p.relative_to(REPO_ROOT)}:{idx}: {line.strip()[:120]}")
+                leaks.append(f"{rel}:{idx}: {line.strip()[:120]}")
     assert not leaks, "Personal path, machine name, or Gmail leaks found:\n" + "\n".join(leaks)
 
     pyproject = (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")

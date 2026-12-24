@@ -5,6 +5,8 @@ from __future__ import annotations
 import hashlib
 import math
 import pathlib
+import resource
+import signal
 import struct
 import subprocess
 import tempfile
@@ -13,18 +15,23 @@ import numpy as np
 import pytest
 
 from baselines.python.oracle import run_oracle
+from silicon.arm64 import Arm64Asm
+from silicon.macho import emit_macho_arm64
 from silicon.protocol import (
     EXIT_BAD_ARGC,
     EXIT_BAD_INPUT,
     EXIT_IO_ERROR,
+    EXIT_MMAP_FAIL,
     EXIT_NONFINITE_OUTPUT,
     EXIT_OK,
     EXIT_OUTPUT_OPEN_OR_ALIAS,
+    EXIT_OUTPUT_WRITE,
     CurtailmentInput,
     pack_input,
     unpack_input,
     unpack_output,
 )
+from silicon.runtime_helpers import emit_exit, emit_mmap_anon
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 BIN_ARM = REPO_ROOT / "dist" / "curtailment_arm64"
@@ -250,6 +257,15 @@ def test_deterministic_exit_codes_and_security_guards(eng: str, exe: pathlib.Pat
         r = subprocess.run([str(exe), str(valid_p), str(tdp / "no_such_dir" / "out.bin")], capture_output=True)
         assert r.returncode == EXIT_OUTPUT_OPEN_OR_ALIAS
 
+        # Exit 5: output write failure (RLIMIT_FSIZE=1024 with SIGXFSZ ignored forces EFBIG on write)
+        def _limit_fsize() -> None:
+            signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+            resource.setrlimit(resource.RLIMIT_FSIZE, (1024, 1024))
+
+        out_lim = tdp / "fsize_limited.out"
+        r = subprocess.run([str(exe), str(valid_p), str(out_lim)], preexec_fn=_limit_fsize, capture_output=True, timeout=10)
+        assert r.returncode == EXIT_OUTPUT_WRITE, f"{eng}: expected {EXIT_OUTPUT_WRITE}, got {r.returncode}"
+
         # Exit 7: finite inputs whose computed sum overflows to +Inf MUST trigger output finiteness guard!
         ovf = _make_small_input(24, 4, 8)
         ovf.load_mw[:] = 1e308
@@ -259,3 +275,98 @@ def test_deterministic_exit_codes_and_security_guards(eng: str, exe: pathlib.Pat
         r = subprocess.run([str(exe), str(ovf_p), str(out_ovf)], capture_output=True, timeout=10)
         assert r.returncode == EXIT_NONFINITE_OUTPUT, f"{eng}: expected {EXIT_NONFINITE_OUTPUT}, got {r.returncode}"
         assert not out_ovf.exists(), f"{eng}: non-finite output file should never be created"
+
+
+def test_nonzero_net_load_floor_energy_conservation() -> None:
+    """Verify delivered + curtailed == potential_vre for nonzero min_net_load_mw across all engines.
+
+    Regression test using real CAISO 2024 hourly data with min_net_load_mw set to the
+    empirical P50 net load (~17,977 MW), where low-load hours have load_mw < min_net_load_mw.
+    """
+    base = unpack_input((REPO_ROOT / "data" / "caiso_2024.bin").read_bytes())
+    nl = base.load_mw - base.solar_gen_mw - base.wind_gen_mw
+    p50_floor = float(np.median(nl))
+    assert p50_floor > 10000.0
+
+    inp = CurtailmentInput(
+        year=base.year,
+        has_battery_obs=base.has_battery_obs,
+        price_floor=base.price_floor,
+        price_cap=base.price_cap,
+        min_net_load_mw=p50_floor,
+        curt_local_weight=base.curt_local_weight,
+        load_mw=base.load_mw,
+        solar_gen_mw=base.solar_gen_mw,
+        wind_gen_mw=base.wind_gen_mw,
+        solar_curt_mw=base.solar_curt_mw,
+        wind_curt_mw=base.wind_curt_mw,
+        local_curt_mw=base.local_curt_mw,
+        system_curt_mw=base.system_curt_mw,
+        price_usd=base.price_usd,
+        battery_obs_mw=base.battery_obs_mw,
+        hour_of_day=base.hour_of_day,
+        month_idx=base.month_idx,
+        alpha_solar=base.alpha_solar,
+        alpha_wind=base.alpha_wind,
+        p_max=base.p_max[:8],
+        e_max=base.e_max[:8],
+        eta_c=base.eta_c[:8],
+        eta_d=base.eta_d[:8],
+        theta_dis=base.theta_dis[:8],
+    )
+    ref = run_oracle(inp)
+
+    # Verify oracle conservation across all 64 scenarios
+    pot = ref.scenarios[:, 0]
+    deliv = ref.scenarios[:, 1]
+    curt = ref.scenarios[:, 2]
+    crate = ref.scenarios[:, 3]
+    assert np.all(deliv >= 0.0) and np.all(curt >= 0.0)
+    assert np.all(crate <= 1.0 + 1e-12)
+    assert float(np.max(np.abs((deliv + curt) - pot) / np.maximum(pot, 1.0))) < 1e-12
+
+    with tempfile.TemporaryDirectory() as td:
+        in_p = pathlib.Path(td) / "p50_floor.bin"
+        in_p.write_bytes(pack_input(inp))
+        for eng, exe in ALL_BINARIES:
+            out_p = pathlib.Path(td) / f"{eng}.out"
+            r = subprocess.run([str(exe), str(in_p), str(out_p)], capture_output=True, timeout=30)
+            assert r.returncode == EXIT_OK, f"{eng} exited {r.returncode} on nonzero net-load floor"
+            o = unpack_output(out_p.read_bytes())
+            o_pot, o_del, o_curt, o_cr = o.scenarios[:, 0], o.scenarios[:, 1], o.scenarios[:, 2], o.scenarios[:, 3]
+            assert np.all(o_del >= 0.0) and np.all(o_curt >= 0.0)
+            assert np.all(o_cr <= 1.0 + 1e-12)
+            assert float(np.max(np.abs((o_del + o_curt) - o_pot) / np.maximum(o_pot, 1.0))) < 1e-12
+            assert _max_block_rel_err(o.scenarios, ref.scenarios) < 1e-12
+
+
+def test_exit_code_6_mmap_failure_guard() -> None:
+    """Verify EXIT_MMAP_FAIL (6) live via emit_mmap_anon with impossible size, plus binary/C guard checks."""
+    # 1. Live execution of the shared emit_mmap_anon helper requesting 128 TiB -> XNU ENOMEM -> rc=6
+    asm = Arm64Asm()
+    asm.movz(1, 0x8000, shift=32)  # 0x8000_0000_0000 bytes (128 TiB)
+    emit_mmap_anon(asm, size_reg=1, dst_reg=2, err_code=EXIT_MMAP_FAIL)
+    emit_exit(asm, 0)
+    machine_bytes, code_len = asm.assemble()
+
+    with tempfile.TemporaryDirectory() as td:
+        probe = pathlib.Path(td) / "mmap_fail_probe"
+        emit_macho_arm64(machine_bytes, code_len, probe)
+        r = subprocess.run([str(probe)], capture_output=True, timeout=10)
+        assert r.returncode == EXIT_MMAP_FAIL, f"Expected exit {EXIT_MMAP_FAIL}, got {r.returncode}"
+
+    # 2. Verify all 3 SYS_mmap sites in shipped dist/curtailment_arm64 guard carry -> exit(6)
+    otool = subprocess.run(["otool", "-tvj", str(BIN_ARM)], capture_output=True, text=True, check=True, timeout=10)
+    lines = otool.stdout.splitlines()
+    mmap_sites = [i for i, ln in enumerate(lines) if "mov\tx16, #0xc5" in ln]
+    assert len(mmap_sites) == 3, f"Expected 3 SYS_mmap sites in dist/curtailment_arm64, found {len(mmap_sites)}"
+    for idx in mmap_sites:
+        window = "\n".join(lines[idx : idx + 5])
+        assert "svc\t#0x80" in window and ("b.lo" in window or "b.cc" in window) and "mov\tx0, #0x6" in window, (
+            f"Missing carry-checked EXIT_MMAP_FAIL guard at SYS_mmap site:\n{window}"
+        )
+
+    # 3. Verify both C baselines check MAP_FAILED -> EXIT_MMAP_FAIL
+    for c_src in (REPO_ROOT / "baselines/c/curtailment_c.c", REPO_ROOT / "baselines/c/curtailment_c_simd.c"):
+        txt = c_src.read_text(encoding="utf-8")
+        assert txt.count("MAP_FAILED") >= 3 and "EXIT_MMAP_FAIL" in txt

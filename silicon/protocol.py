@@ -126,7 +126,7 @@ BATT_COL_NAMES: tuple[str, ...] = (
     "recovered_mwh",
     "remaining_curt_mwh",
     "recovery_rate",
-    "marginal_mwh_per_mwh_cap",
+    "avg_recovered_mwh_per_mwh_cap",
     "total_discharged_mwh",
     "peak_net_load_after_mw",
     "peak_shaving_mw",

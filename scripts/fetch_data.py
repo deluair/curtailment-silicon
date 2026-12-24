@@ -2,8 +2,9 @@
 """Fetch, parse, pack, and verify primary-source CAISO curtailment, LMP & EIA-930 datasets.
 
 Default mode (`--verify`, or no flags) is STRICTLY READ-ONLY and fails closed if
-`data/manifest.json` is missing, malformed, contains missing/extra/duplicate entries,
-or if any pinned file mismatches its exact SHA-256 digest or byte size.
+`data/manifest.json` is missing, malformed, contains missing/extra/duplicate entries
+(including duplicate JSON object keys), or if any pinned file mismatches its exact
+SHA-256 digest or byte size.
 
 Pass `--refresh` explicitly (mutually exclusive with `--verify`) to download the
 official public primary-source files, build reproducible hourly panels & `CURT0001`
@@ -44,6 +45,7 @@ import urllib.request
 import xml.etree.ElementTree as ET
 import zipfile
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import numpy as np
 
@@ -390,14 +392,25 @@ def _fetch_oasis_dam_lmp(
 
 
 def _fetch_eia930_ciso_2025() -> tuple[dict[tuple[dt.date, int], dict[str, float]], dict[str, Any]]:
-    """Fetch official EIA-930 2025 full-year CISO hourly Demand, Solar, Wind & Battery Storage."""
+    """Fetch official EIA-930 2025 full-year CISO hourly Demand, Solar, Wind & Other/Battery.
+
+    Aligns EIA-930 `UTC Time at End of Hour` to exact `America/Los_Angeles` operating-hour
+    `(date, hour_ending 1..24)` slots matching CAISO Production & OASIS DAM intervals.
+    Note: EIA-930 CISO reports `UTC Time at End of Hour` 1 hour after CAISO's UTC interval end
+    (verified against CAISO Production & OASIS DAM across winter PST, DST transition, and summer
+    PDT: subtracting 2 hours from EIA `UTC Time at End of Hour` gives the exact UTC interval start,
+    yielding r = 0.999 solar alignment in both winter and DST). The single non-existent spring-
+    forward DST hour (2025-03-09 HE03) is linearly interpolated to match the 24h calendar panel,
+    and fall-back repeated hour (2025-11-02) is averaged into its operating hour.
+    """
+    pacific = ZoneInfo("America/Los_Angeles")
     start_d = dt.date(2025, 1, 1)
     n_hours = 8760
-    series: dict[str, list[float]] = {
-        "demand_mw": [math.nan] * n_hours,
-        "solar_mw": [math.nan] * n_hours,
-        "wind_mw": [math.nan] * n_hours,
-        "battery_mw": [math.nan] * n_hours,
+    buckets: dict[str, list[list[float]]] = {
+        "demand_mw": [[] for _ in range(n_hours)],
+        "solar_mw": [[] for _ in range(n_hours)],
+        "wind_mw": [[] for _ in range(n_hours)],
+        "battery_mw": [[] for _ in range(n_hours)],
     }
     src_meta: dict[str, Any] = {}
     for key in ("eia930_2025_h1", "eia930_2025_h2"):
@@ -412,7 +425,7 @@ def _fetch_eia930_ciso_2025() -> tuple[dict[tuple[dt.date, int], dict[str, float
         i_dem_raw = col["Demand (MW)"]
         # Note: EIA-930 added the standalone Battery Storage column in 2025 (populated by ERCO, AZPS, MISO, etc.),
         # whereas CISO (CAISO) continued reporting utility-scale battery charge/discharge bundled inside
-        # `Net Generation (MW) from Other Fuel Sources (Adjusted)` (swings -8,500 MW midday to +9,745 MW evening).
+        # `Net Generation (MW) from Other Fuel Sources (Adjusted)` (proxy including ~1 GW non-battery generation).
         i_bat = col["Net Generation (MW) from Battery Storage (Adjusted)"]
         i_oth = col["Net Generation (MW) from Other Fuel Sources (Adjusted)"]
         i_oth_raw = col["Net Generation (MW) from Other Fuel Sources"]
@@ -433,12 +446,13 @@ def _fetch_eia930_ciso_2025() -> tuple[dict[tuple[dt.date, int], dict[str, float
             utc_s = row[i_utc].strip()
             if not utc_s:
                 continue
-            utc_end = dt.datetime.strptime(utc_s, "%m/%d/%Y %I:%M:%S %p")
-            # Pacific Standard Time (UTC-8) start-of-hour -> clean 8,760h
-            pst_start = utc_end - dt.timedelta(hours=1) - dt.timedelta(hours=8)
-            if pst_start.year != 2025:
+            eia_utc_end = dt.datetime.strptime(utc_s, "%m/%d/%Y %I:%M:%S %p").replace(tzinfo=dt.timezone.utc)
+            # Exact UTC interval start matching CAISO operating hour (America/Los_Angeles)
+            utc_start = eia_utc_end - dt.timedelta(hours=2)
+            local_start = utc_start.astimezone(pacific)
+            if local_start.year != 2025:
                 continue
-            h_idx = (pst_start.date() - start_d).days * 24 + pst_start.hour
+            h_idx = (local_start.date() - start_d).days * 24 + local_start.hour
             if not (0 <= h_idx < n_hours):
                 continue
 
@@ -446,14 +460,14 @@ def _fetch_eia930_ciso_2025() -> tuple[dict[tuple[dt.date, int], dict[str, float
             if not math.isfinite(dem) or dem <= 0.0:
                 dem = _parse_float(row[i_dem_raw])
             if math.isfinite(dem) and dem > 0.0:
-                series["demand_mw"][h_idx] = dem
+                buckets["demand_mw"][h_idx].append(dem)
 
             sv = [v for c in sol_cols if math.isfinite(v := _parse_float(row[c]))]
             if sv:
-                series["solar_mw"][h_idx] = sum(max(0.0, v) for v in sv)
+                buckets["solar_mw"][h_idx].append(sum(max(0.0, v) for v in sv))
             wv = [v for c in wnd_cols if math.isfinite(v := _parse_float(row[c]))]
             if wv:
-                series["wind_mw"][h_idx] = sum(max(0.0, v) for v in wv)
+                buckets["wind_mw"][h_idx].append(sum(max(0.0, v) for v in wv))
 
             bv = _parse_float(row[i_bat])
             if not math.isfinite(bv):
@@ -461,7 +475,12 @@ def _fetch_eia930_ciso_2025() -> tuple[dict[tuple[dt.date, int], dict[str, float
             if not math.isfinite(bv):
                 bv = _parse_float(row[i_oth_raw])
             if math.isfinite(bv):
-                series["battery_mw"][h_idx] = bv
+                buckets["battery_mw"][h_idx].append(bv)
+
+    series: dict[str, list[float]] = {
+        k: [(sum(vs) / len(vs)) if vs else math.nan for vs in b_list]
+        for k, b_list in buckets.items()
+    }
 
     # Linear interpolation for any isolated missing hours
     interp_counts: dict[str, int] = {}
@@ -761,13 +780,28 @@ def do_refresh() -> int:
     return 0
 
 
-def do_verify() -> int:
-    if not MANIFEST_PATH.is_file():
-        print(f"ERROR: missing manifest: {MANIFEST_PATH}", file=sys.stderr)
+def _json_loads_no_duplicate_keys(raw_text: str) -> Any:
+    """Parse JSON while failing closed on any duplicate object key."""
+
+    def _no_dups(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        for k, v in pairs:
+            if k in out:
+                raise ValueError(f"duplicate JSON key: {k!r}")
+            out[k] = v
+        return out
+
+    return json.loads(raw_text, object_pairs_hook=_no_dups)
+
+
+def do_verify(manifest_path: pathlib.Path | None = None) -> int:
+    m_path = manifest_path if manifest_path is not None else MANIFEST_PATH
+    if not m_path.is_file():
+        print(f"ERROR: missing manifest: {m_path}", file=sys.stderr)
         return 1
     try:
-        manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
+        manifest = _json_loads_no_duplicate_keys(m_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, ValueError) as exc:
         print(f"ERROR: malformed manifest JSON: {exc}", file=sys.stderr)
         return 1
 
