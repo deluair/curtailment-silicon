@@ -15,8 +15,8 @@
 | Engine | Compute Median | Speedup vs Engine | Throughput | Binary Size | Max Col-Scaled Rel Err vs Oracle | Max Elementwise Rel Err vs Oracle | Max Rel Err vs ARM64 |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | **Raw ARM64+NEON (`dist/curtailment_arm64`)** | **3.17 ms** | **1.00x (baseline)** | **2,838.6 M batt-hr/s** | **16,638 B** | **1.08e-14 (Class A)** | **1.00e-13** | **0.00e+00** |
-| Matched NEON-C (`-O3 -mcpu=native`) | 3.20 ms | **1.01x** | 2,808.9 M batt-hr/s | 34,432 B | 1.08e-14 (Class A) | 1.00e-13 | 0.00e+00 |
-| Matched Scalar-C (`-fno-tree-vectorize`) | 17.75 ms | **5.60x** | 506.9 M batt-hr/s | 34,432 B | 7.23e-15 (Class A) | 3.06e-14 | 7.97e-15 |
+| Matched NEON-C (`-O3 -mcpu=native`) | 3.20 ms | **1.01x** | 2,808.9 M batt-hr/s | 34,464 B | 1.08e-14 (Class A) | 1.00e-13 | 0.00e+00 |
+| Matched Scalar-C (`-fno-tree-vectorize`) | 17.75 ms | **5.60x** | 506.9 M batt-hr/s | 34,464 B | 7.23e-15 (Class A) | 3.06e-14 | 7.97e-15 |
 | Vectorized NumPy (`1,024`-wide per hour) | 41.40 ms | **13.06x** | 217.3 M batt-hr/s | — | 0.00e+00 (Oracle) | 0.00e+00 (Oracle) | 1.08e-14 |
 | Pure Python Loop *(battery dispatch only, 32-design extrap.)* | 829.74 ms | **261.9x** *(batt-only)* | 10.8 M batt-hr/s | — | — | — | — |
 
@@ -36,7 +36,7 @@ Both `dist/curtailment_arm64` and `baselines/c/curtailment_c_simd.c` implement t
 4. **4-Slot Power-of-2 Ring Buffer & 4x Unrolling (Part 2):** Part 2 evaluates 4 VRE scenarios (`2 x .2d`) simultaneously with zero accumulator spills and static ring slots (`0/32/64/96 B`) across a 4x-unrolled hourly loop.
 5. **4-Hour (`2 x .2d`) Unrolled OLS (Part 1C) & Matched Page Pre-Touch:** Both ARM64 and NEON-C pre-touch every 4096-byte page of `out_buf` and `scratch` before reading `CNTVCT_EL0`.
 
-**Why ARM64 vs Matched NEON-C converges to `1.01x`:** Once all 5 optimizations are ported fairly to `clang -O3 -mcpu=native`, both engines saturate Apple M5's 4-pipe FP64 execution roofline (`~44` FP64 NEON ops/iter on discharge, `~36` on charge -> `~97%` peak FP64 throughput on Part 3). Our hand-assembled Mach-O still edges out Clang by `~1%` overall (`1.01x` on 2024, `1.00x` on 2025, `1.036x` on 100% charge, `1.188x` on Part 1) via pipe-interleaved `fmin/fmax/fmul/fmla` scheduling, zero-cycle `movi.2d` zero idioms, and early `fcmp` branch resolution — while eliminating the entire C toolchain/libc/dyld stack in **`16,638 B`** (vs `34,432 B` for Clang).
+**Why ARM64 vs Matched NEON-C converges to `1.01x`:** Once all 5 optimizations are ported fairly to `clang -O3 -mcpu=native`, both engines saturate Apple M5's 4-pipe FP64 execution roofline (`~44` FP64 NEON ops/iter on discharge, `~36` on charge -> `~97%` peak FP64 throughput on Part 3). Our hand-assembled Mach-O still edges out Clang by `~1%` overall (`1.01x` on 2024, `1.00x` on 2025, `1.036x` on 100% charge, `1.188x` on Part 1) via pipe-interleaved `fmin/fmax/fmul/fmla` scheduling, zero-cycle `movi.2d` zero idioms, and early `fcmp` branch resolution — while eliminating the entire C toolchain/libc/dyld stack in **`16,638 B`** (vs `34,464 B` for Clang).
 
 ---
 
@@ -128,7 +128,7 @@ Measured on **Apple M5 Max (`arm64`, macOS 27.3.1, Apple Clang 21.0.0)** via 15 
 
 **Shipped Binary Receipt (`data/benchmark_results.json`):**
 - `dist/curtailment_arm64`: `16,638 B` (`8,320 B` `__text` = `2,080` instructions, **`449` NEON `.2d` ops**, `104 B` `__const`, `nm -u` empty, valid `codesign -vvv`, Darwin ABI `x29` frame-pointer compliant), SHA-256 `ee472ed8847b7628761dd68b9b2dadb84b1286fb60f4b0d4e9cb065f6885eb0e`
-- Local C baseline builds (`build/curtailment_c_simd`, `build/curtailment_c`, `34,432 B` each on Apple Clang 21.0.0) are compiled locally with `-mcpu=native` during `scripts/verify.sh` Gate 2 and verified against the oracle in Gate 4 (their SHA-256 hashes are host/compiler-specific and recorded in `data/benchmark_results.json` for the benchmark host).
+- Local C baseline builds (`build/curtailment_c_simd`, `build/curtailment_c`, `34,464 B` each on Apple Clang 21.0.0) are compiled locally with `-mcpu=native` during `scripts/verify.sh` Gate 2 and verified against the oracle in Gate 4 (their SHA-256 hashes are host/compiler-specific and recorded in `data/benchmark_results.json` for the benchmark host).
 
 ---
 
@@ -195,7 +195,7 @@ python3 scripts/fetch_data.py --refresh
 | Comparison Dimension | Raw ARM64+NEON (this binary) | Matched NEON-C / LLVM (`-O3 -mcpu=native`) | Scalar-C (`-O3` no-vec) | High-Level Baseline |
 | :--- | :--- | :--- | :--- | :--- |
 | **Primary Workload** (`CAISO 2024 8,784h × (64 VRE + 1,024 Battery Designs)`) | **`3.169 ms`** (`1.00×`) | `3.202 ms` (**`1.01×`**) | `17.745 ms` (`5.60×`) | 41.40 ms (829.7 ms Py loop) (`13.1×` vs NumPy (262× Py loop)) |
-| **Binary Footprint & Imports** | **`16,638 B`**, `678` NEON/Q ops, **`0` libc/libm imports** | `34,336 B` (`clang`/LLVM; same backend as `rustc`) | ~`34–51 KiB` (`libm`) | Runtime + packages (`100+ MiB`) |
+| **Binary Footprint & Imports** | **`16,638 B`**, `678` NEON/Q ops, **`0` libc/libm imports** | `34,464 B` (`clang`/LLVM; same backend as `rustc`) | ~`34–51 KiB` (`libm`) | Runtime + packages (`100+ MiB`) |
 | **Portability, Safety & Multi-Core** | macOS Apple Silicon only; manual ABI/register/bounds audit; single-core | Cross-platform (`arm64`/`x86_64`), memory-safe in Rust, trivial `rayon`/`pthread` | Cross-platform; compiler-checked | Cross-platform; rapid prototyping |
 
 *Cross-suite context (66 dual-audited Apple Silicon repos, `n = 62` algorithm-matched NEON-C baselines):* median raw ARM64+NEON vs. matched LLVM NEON-C is **`1.005×`** (IQR `[0.925×, 1.113×]`, geomean `1.025×`; `9` clear wins `>= 1.20×`, `10` modest wins `1.10×–1.19×`, `23` ties `0.95×–1.09×`, `20` LLVM wins `< 0.95×`). Across the program, **85%–95% of the speedup over Python/Stata/SciPy comes from leaving interpreted runtimes, redesigning algorithms, and writing explicit 128-bit NEON vectorization** — all of which Rust or C captures with full portability; pure raw ARM64 machine code pays off selectively in tight register-pressure, bitmask, or branchless sequential microkernels.
