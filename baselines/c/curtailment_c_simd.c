@@ -243,24 +243,24 @@ int main(int argc, char **argv) {
     if (in_sz != exp_sz) return EXIT_BAD_INPUT;
 
     const uint8_t *cur = in_buf + INPUT_HDR_BYTES;
-    const double *load_mw = (const double *)cur; cur += T * 8U;
-    const double *solar_gen = (const double *)cur; cur += T * 8U;
-    const double *wind_gen = (const double *)cur; cur += T * 8U;
-    const double *solar_curt = (const double *)cur; cur += T * 8U;
-    const double *wind_curt = (const double *)cur; cur += T * 8U;
-    const double *local_curt = (const double *)cur; cur += T * 8U;
-    const double *system_curt = (const double *)cur; cur += T * 8U;
-    const double *price_usd = (const double *)cur; cur += T * 8U;
-    const double *batt_obs = (const double *)cur; cur += T * 8U;
-    const uint32_t *hour_of_day = (const uint32_t *)cur; cur += T * 4U;
-    const uint32_t *month_idx = (const uint32_t *)cur; cur += T * 4U;
-    const double *alpha_solar = (const double *)cur; cur += S * 8U;
-    const double *alpha_wind = (const double *)cur; cur += S * 8U;
-    const double *p_max = (const double *)cur; cur += B * 8U;
-    const double *e_max = (const double *)cur; cur += B * 8U;
-    const double *eta_c = (const double *)cur; cur += B * 8U;
-    const double *eta_d = (const double *)cur; cur += B * 8U;
-    const double *theta_dis = (const double *)cur;
+    const double *restrict load_mw = (const double *)cur; cur += T * 8U;
+    const double *restrict solar_gen = (const double *)cur; cur += T * 8U;
+    const double *restrict wind_gen = (const double *)cur; cur += T * 8U;
+    const double *restrict solar_curt = (const double *)cur; cur += T * 8U;
+    const double *restrict wind_curt = (const double *)cur; cur += T * 8U;
+    const double *restrict local_curt = (const double *)cur; cur += T * 8U;
+    const double *restrict system_curt = (const double *)cur; cur += T * 8U;
+    const double *restrict price_usd = (const double *)cur; cur += T * 8U;
+    const double *restrict batt_obs = (const double *)cur; cur += T * 8U;
+    const uint32_t *restrict hour_of_day = (const uint32_t *)cur; cur += T * 4U;
+    const uint32_t *restrict month_idx = (const uint32_t *)cur; cur += T * 4U;
+    const double *restrict alpha_solar = (const double *)cur; cur += S * 8U;
+    const double *restrict alpha_wind = (const double *)cur; cur += S * 8U;
+    const double *restrict p_max = (const double *)cur; cur += B * 8U;
+    const double *restrict e_max = (const double *)cur; cur += B * 8U;
+    const double *restrict eta_c = (const double *)cur; cur += B * 8U;
+    const double *restrict eta_d = (const double *)cur; cur += B * 8U;
+    const double *restrict theta_dis = (const double *)cur;
 
     if (!check_finite_array(load_mw, 9U * T) ||
         !check_finite_array(alpha_solar, 2U * S) ||
@@ -304,27 +304,27 @@ int main(int argc, char **argv) {
     pretouch_pages(out_buf, out_sz);
     pretouch_pages(scratch_raw, scratch_bytes);
 
-    double *net_load = (double *)scratch_raw;
-    double *c_tot = net_load + t_even;
-    double *c_eff = c_tot + t_even;
-    double *s_pot = c_eff + t_even;
-    double *w_pot = s_pot + t_even;
+    double *restrict net_load = (double *)scratch_raw;
+    double *restrict c_tot = net_load + t_even;
+    double *restrict c_eff = c_tot + t_even;
+    double *restrict s_pot = c_eff + t_even;
+    double *restrict w_pot = s_pot + t_even;
     uintptr_t p_after = (uintptr_t)(w_pot + t_even);
     p_after = (p_after + 15U) & ~(uintptr_t)15U;
-    Hot2Rec *hot2 = (Hot2Rec *)p_after;
+    Hot2Rec *restrict hot2 = (Hot2Rec *)p_after;
     p_after = (uintptr_t)(hot2 + T);
     p_after = (p_after + 15U) & ~(uintptr_t)15U;
-    Hot3Rec *hot3 = (Hot3Rec *)p_after;
+    Hot3Rec *restrict hot3 = (Hot3Rec *)p_after;
     p_after = (uintptr_t)(hot3 + T);
     p_after = (p_after + 15U) & ~(uintptr_t)15U;
-    double *inv_eta_c = (double *)p_after;
-    double *inv_eta_d = inv_eta_c + b_even;
+    double *restrict inv_eta_c = (double *)p_after;
+    double *restrict inv_eta_d = inv_eta_c + b_even;
 
-    double *summary = (double *)(out_buf + 64U);
-    double *diurnal = (double *)(out_buf + OUTPUT_HDR_BYTES);
-    double *seasonal = diurnal + DIURNAL_HOURS * DIURNAL_COLS;
-    double *scen_out = seasonal + SEASONAL_MONTHS * SEASONAL_COLS;
-    double *batt_out = scen_out + S * SCEN_COLS;
+    double *restrict summary = (double *)(out_buf + 64U);
+    double *restrict diurnal = (double *)(out_buf + OUTPUT_HDR_BYTES);
+    double *restrict seasonal = diurnal + DIURNAL_HOURS * DIURNAL_COLS;
+    double *restrict scen_out = seasonal + SEASONAL_MONTHS * SEASONAL_COLS;
+    double *restrict batt_out = scen_out + S * SCEN_COLS;
 
     uint64_t freq_hz = read_cntfrq();
     uint64_t t_start = read_cntvct();

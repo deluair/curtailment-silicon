@@ -511,7 +511,7 @@ def _emit_part1_accounting(asm: Arm64Asm) -> None:
     # v10=gsp, v11=gwp, v12=vn, v13=vp, v14=vng, v15=mn, v16=mp, v17=nh, v18=ch,
     # v19=pk_nl (init -1e300), [SP+96]=mn_nl (init +1e300)
     for r in range(19):
-        asm.eor_v16b(r, r, r)
+        asm.movi_2d_zero(r)
     asm.ldr_q_lit(19, "c_neg_big_2d")
     asm.ldr_q_lit(23, "c_pos_big_2d")
     asm.str_q(23, SP, 96)  # mn_nl
@@ -535,9 +535,9 @@ def _emit_part1_accounting(asm: Arm64Asm) -> None:
     asm.ldr(15, STATE, ST_P_HOT3)
     asm.ldr(16, STATE, ST_T)  # remaining hours
 
-    asm.label("_p1_vloop")
     asm.cmp_imm(16, 2)
     asm.b_cond("lo", "_p1_tail")
+    asm.label("_p1_vloop")
 
     asm.ldr_q_post(23, 0, 16)  # ld
     asm.ldr_q_post(24, 1, 16)  # gs
@@ -658,7 +658,8 @@ def _emit_part1_accounting(asm: Arm64Asm) -> None:
     asm.stp_q(28, 29, SP, 64)
 
     asm.sub_imm(16, 16, 2)
-    asm.b("_p1_vloop")
+    asm.cmp_imm(16, 2)
+    asm.b_cond("hs", "_p1_vloop")
 
     # Reduce 2-lane vector accumulators to scalar BEFORE odd-T scalar tail
     # (on ARM64, scalar `fadd dN, ...` zeroes lane 1 of vN!)
@@ -934,9 +935,9 @@ def _emit_part1_accounting(asm: Arm64Asm) -> None:
     asm.ldr_d_lit(11, "c_zero")  # d11 = 0.0
     asm.ldr_d_lit(12, "c_one")   # d12 = 1.0
 
-    asm.label("_p1b_loop")
     asm.cmp(15, 14)
     asm.b_cond("hs", "_p1b_done")
+    asm.label("_p1b_loop")
 
     asm.ldr_d_reg_lsl3(0, 0, 15)  # gs
     asm.ldr_d_reg_lsl3(1, 1, 15)  # gw
@@ -984,7 +985,8 @@ def _emit_part1_accounting(asm: Arm64Asm) -> None:
     asm.label("_p1b_not_neg")
 
     asm.add_imm(15, 15, 1)
-    asm.b("_p1b_loop")
+    asm.cmp(15, 14)
+    asm.b_cond("lo", "_p1b_loop")
     asm.label("_p1b_done")
 
     asm.ldr(19, STATE, ST_P_SUMM)
@@ -1019,11 +1021,11 @@ def _emit_part1_accounting(asm: Arm64Asm) -> None:
     asm.dup_2d_elem0(21, 21)
 
     for r in range(6):
-        asm.eor_v16b(r, r, r)  # v0,v1=s_nn; v2,v3=s_np; v4,v5=s_pp
+        asm.movi_2d_zero(r)  # v0,v1=s_nn; v2,v3=s_np; v4,v5=s_pp
 
-    asm.label("_ols_loop4")
     asm.cmp_imm(2, 4)
     asm.b_cond("lo", "_ols_tail")
+    asm.label("_ols_loop4")
     asm.ldp_q_post(10, 11, 0, 32)
     asm.ldp_q_post(12, 13, 1, 32)
     asm.fsub_2d(10, 10, 20)
@@ -1037,7 +1039,8 @@ def _emit_part1_accounting(asm: Arm64Asm) -> None:
     asm.fmla_2d(4, 12, 12)
     asm.fmla_2d(5, 13, 13)
     asm.sub_imm(2, 2, 4)
-    asm.b("_ols_loop4")
+    asm.cmp_imm(2, 4)
+    asm.b_cond("hs", "_ols_loop4")
 
     asm.label("_ols_tail")
     asm.fadd_2d(0, 0, 1)
@@ -1086,8 +1089,11 @@ def _emit_part2_vre_sweep(asm: Arm64Asm) -> None:
     (v20..v25) stay permanently pinned in NEON registers with ZERO stack spills; only the
     128-byte 4-slot power-of-2 ring buffer (2 L1 cache lines) lives at [SP+16..143].
     """
-    asm.sub_imm(SP, SP, 288)
-    asm.add_imm(7, SP, 16)  # 4-slot ring buffer: 4 * 32 B = 128 B at [x7+0..127]
+    asm.sub_imm(SP, SP, 320)
+    # 64-byte align x7 inside [SP..SP+319] so every 32B ring slot hits a single L1 cache line
+    asm.add_imm(7, SP, 63)
+    asm.lsr_imm(7, 7, 6)
+    asm.lsl_imm(7, 7, 6)  # 4-slot ring buffer: 4 * 32 B = 128 B at [x7+0..127]
 
     asm.ldr(19, STATE, ST_P_ASOL)
     asm.ldr(20, STATE, ST_P_AWND)
@@ -1117,12 +1123,14 @@ def _emit_part2_vre_sweep(asm: Arm64Asm) -> None:
     asm.add(9, 20, 23, shift_lsl=3)
     asm.ldp_q(18, 19, 9, 0)
 
-    # Zero all 16 live accumulator registers v0..v15
+    # Zero all 16 live accumulator registers v0..v15 (zero-cycle movi.2d #0 idiom)
     for r in range(16):
-        asm.eor_v16b(r, r, r)
+        asm.movi_2d_zero(r)
 
     asm.ldr(0, STATE, ST_P_HOT2)  # 40 B/hr: [0]=s_pot, [8]=w_pot, [16]=load, [24]=nl, [32]=price
     asm.add_imm(8, 0, 16)
+    asm.add_imm(10, 0, 24)
+    asm.add_imm(11, 0, 32)
     asm.ldr(1, STATE, ST_T)
     asm.movz(2, 0)  # t = 0
     asm.movz(3, 3)  # hoisted ring mask 3
@@ -1179,15 +1187,16 @@ def _emit_part2_vre_sweep(asm: Arm64Asm) -> None:
             asm.fmax_2d(15, 15, 27)
         asm.stp_q(30, 31, 6, 0)
 
-        asm.ldp_d(26, 27, 0, 24)       # d26=nl, d27=pt
+        asm.ld1r_2d(26, 10)            # v26 = broadcast(nl) on load pipe
+        asm.ld1r_2d(27, 11)            # v27 = broadcast(pt) on load pipe
         asm.add_imm(0, 0, 40)
+        asm.add_imm(10, 10, 40)
+        asm.add_imm(11, 11, 40)
         asm.fmla_2d_elem0(8, 28, 27)   # sdp_fix0 += d0 * pt
         asm.fmla_2d_elem0(9, 29, 27)   # sdp_fix1 += d1 * pt
-        asm.dup_2d_elem0(26, 26)       # broadcast(nl)
         asm.fsub_2d(30, 30, 26)        # r_cl0 - nl
         asm.fsub_2d(31, 31, 26)        # r_cl1 - nl
-        asm.dup_2d_elem0(26, 27)       # broadcast(pt)
-        asm.orr_v16b(27, 26, 26)
+        asm.orr_v16b(26, 27, 27)       # zero-cycle rename: v26 = v27 = broadcast(pt)
         asm.fmla_2d(26, 23, 30)        # pt + beta*(r_cl0 - nl)
         asm.fmla_2d(27, 23, 31)        # pt + beta*(r_cl1 - nl)
         asm.fmax_2d(26, 26, 24)
@@ -1251,15 +1260,16 @@ def _emit_part2_vre_sweep(asm: Arm64Asm) -> None:
         asm.fmax_2d(15, 15, 27)
         asm.stp_q(30, 31, 7, wr_slot * 32)
 
-        asm.ldp_d(26, 27, 0, 24)       # d26=nl, d27=pt
+        asm.ld1r_2d(26, 10)            # v26 = broadcast(nl) on load pipe
+        asm.ld1r_2d(27, 11)            # v27 = broadcast(pt) on load pipe
         asm.add_imm(0, 0, 40)
+        asm.add_imm(10, 10, 40)
+        asm.add_imm(11, 11, 40)
         asm.fmla_2d_elem0(8, 28, 27)   # sdp_fix0 += d0 * pt
         asm.fmla_2d_elem0(9, 29, 27)   # sdp_fix1 += d1 * pt
-        asm.dup_2d_elem0(26, 26)       # broadcast(nl)
         asm.fsub_2d(30, 30, 26)        # r_cl0 - nl
         asm.fsub_2d(31, 31, 26)        # r_cl1 - nl
-        asm.dup_2d_elem0(26, 27)       # broadcast(pt)
-        asm.orr_v16b(27, 26, 26)
+        asm.orr_v16b(26, 27, 27)       # zero-cycle rename: v26 = v27 = broadcast(pt)
         asm.fmla_2d(26, 23, 30)        # pt + beta*(r_cl0 - nl)
         asm.fmla_2d(27, 23, 31)        # pt + beta*(r_cl1 - nl)
         asm.fmax_2d(26, 26, 24)
@@ -1271,18 +1281,19 @@ def _emit_part2_vre_sweep(asm: Arm64Asm) -> None:
         asm.fmla_2d(10, 28, 26)        # sdp_adj0 += d0 * p_adj0
         asm.fmla_2d(11, 29, 27)        # sdp_adj1 += d1 * p_adj1
 
+    asm.sub(9, 1, 2)
+    asm.lsr_imm(12, 9, 2)
+    asm.cbz(12, "_p2_hr_rem")
+    asm.add(2, 2, 12, shift_lsl=2)
     asm.align_code(16)
     asm.label("_p2_hr_loop4")
-    asm.sub(9, 1, 2)
-    asm.cmp_imm(9, 4)
-    asm.b_cond("lo", "_p2_hr_rem")
     # t starts at 3 (t&3 == 3), so 4 steps write slots 3,0,1,2 and read (t-3)&3 = 0,1,2,3
     _emit_p2_step4_static(3, 0)
     _emit_p2_step4_static(0, 1)
     _emit_p2_step4_static(1, 2)
     _emit_p2_step4_static(2, 3)
-    asm.add_imm(2, 2, 4)
-    asm.b("_p2_hr_loop4")
+    asm.subs_imm(12, 12, 1)
+    asm.b_cond("ne", "_p2_hr_loop4")
 
     asm.label("_p2_hr_rem")
     asm.cmp(2, 1)
@@ -1488,7 +1499,7 @@ def _emit_part2_vre_sweep(asm: Arm64Asm) -> None:
     asm.b("_p2_tail")
 
     asm.label("_p2_done")
-    asm.add_imm(SP, SP, 288)
+    asm.add_imm(SP, SP, 320)
 
 
 def _emit_part3_battery_sweep(asm: Arm64Asm) -> None:
@@ -1582,15 +1593,15 @@ def _emit_part3_battery_sweep(asm: Arm64Asm) -> None:
         asm.stp_q(28, 29, 24, dst_off)
         asm.stp_q(30, 31, 24, dst_off + 32)
 
-    # Zero all 16 live accumulators v0..v11, v16..v19; init peak_nl v12..v15 = -1e300
+    # Zero all 16 live accumulators v0..v11, v16..v19 (zero-cycle movi.2d #0); init peak_nl = -1e300
     for r in range(12):
-        asm.eor_v16b(r, r, r)
+        asm.movi_2d_zero(r)
     asm.ldr_q_lit(12, "c_neg_big_2d")
     asm.orr_v16b(13, 12, 12)
     asm.orr_v16b(14, 12, 12)
     asm.orr_v16b(15, 12, 12)
     for r in range(16, 20):
-        asm.eor_v16b(r, r, r)
+        asm.movi_2d_zero(r)
 
     asm.mov(0, 23)
     asm.add_imm(2, 0, 8)
@@ -1739,7 +1750,7 @@ def _emit_part3_battery_sweep(asm: Arm64Asm) -> None:
     # ---- Store 8 battery design outputs ----
     # Reuse [x24+64..319] (256 B) for rec, tot_dis, pk, arb while preserving e_max at [x24+0..63]
     asm.label("_p3_tile8_store")
-    asm.eor_v16b(24, 24, 24)
+    asm.movi_2d_zero(24)
     asm.stp_q(4, 5, 24, 64)
     asm.stp_q(6, 7, 24, 96)
     asm.stp_q(8, 9, 24, 128)
@@ -1799,7 +1810,7 @@ def _emit_part3_battery_sweep(asm: Arm64Asm) -> None:
 
     # ---- Scalar tail for remaining B % 8 battery designs ----
     asm.label("_p3_tail")
-    asm.eor_v16b(24, 24, 24)
+    asm.movi_2d_zero(24)
     asm.cmp(20, 19)
     asm.b_cond("hs", "_p3_done")
 

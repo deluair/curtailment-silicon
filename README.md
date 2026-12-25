@@ -6,7 +6,7 @@
 
 **CAISO Renewable Energy Curtailment Accounting, Hirth (2013) Solar/Wind Value-Factor Cannibalization & 1,024-Design Fused Battery Curtailment-Recovery Engine — Hand-Emitted Apple Silicon ARM64+NEON Mach-O (`16,638 B`, zero compiler, zero libc/libm).**
 
-`curtailment-silicon` compiles Python-authored 32-bit AArch64+NEON machine-code words directly into a standalone, inline-SHA-256-signed macOS ARM64 executable (`dist/curtailment_arm64`) that talks to the XNU kernel via raw `svc #0x80` traps. On **official California ISO (CAISO) 5-minute production & curtailment records (2024–2025), CAISO OASIS SP15 Day-Ahead hourly LMPs, and UTC-aligned U.S. EIA-930 2025 CISO telemetry**, it runs full-year curtailment accounting, hypothetical SP15 hub valuation, a 64-scenario Hirth (2013) penetration sweep, and a **1,024-design battery capture sweep (`8,994,816` battery-hours)** in **3.17 ms** on Apple M5 Max — **1.01x vs fully matched `-O3 -mcpu=native` NEON-C (effective Apple Silicon 4-pipe FP64 roofline parity with bit-exact `0.00e+00` output agreement)**, **5.60x faster than matched Scalar-C**, **13.1x faster than vectorized NumPy**, and **261.9x faster than a pure-Python battery-dispatch loop**, with **Class A FP64 parity (`1.08e-14` column-scaled, `1.00e-13` elementwise vs NumPy oracle)**.
+`curtailment-silicon` compiles Python-authored 32-bit AArch64+NEON machine-code words directly into a standalone, inline-SHA-256-signed macOS ARM64 executable (`dist/curtailment_arm64`) that talks to the XNU kernel via raw `svc #0x80` traps. On **official California ISO (CAISO) 5-minute production & curtailment records (2024–2025), CAISO OASIS SP15 Day-Ahead hourly LMPs, and UTC-aligned U.S. EIA-930 2025 CISO telemetry**, it runs full-year curtailment accounting, hypothetical SP15 hub valuation, a 64-scenario Hirth (2013) penetration sweep, and a **1,024-design battery capture sweep (`8,994,816` battery-hours)** in **3.25 ms** on Apple M5 Max — **1.01x vs fully matched `-O3 -mcpu=native` NEON-C (effective Apple Silicon 4-pipe FP64 roofline parity with bit-exact `0.00e+00` output agreement)**, **5.57x faster than matched Scalar-C**, **12.8x faster than vectorized NumPy**, and **261.3x faster than a pure-Python battery-dispatch loop**, with **Class A FP64 parity (`1.08e-14` column-scaled, `1.00e-13` elementwise vs NumPy oracle)**.
 
 ---
 
@@ -14,11 +14,11 @@
 
 | Engine | Compute Median | Speedup vs Engine | Throughput | Binary Size | Max Col-Scaled Rel Err vs Oracle | Max Elementwise Rel Err vs Oracle | Max Rel Err vs ARM64 |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **Raw ARM64+NEON (`dist/curtailment_arm64`)** | **3.17 ms** | **1.00x (baseline)** | **2,838.6 M batt-hr/s** | **16,638 B** | **1.08e-14 (Class A)** | **1.00e-13** | **0.00e+00** |
-| Matched NEON-C (`-O3 -mcpu=native`) | 3.20 ms | **1.01x** | 2,808.9 M batt-hr/s | 34,464 B | 1.08e-14 (Class A) | 1.00e-13 | 0.00e+00 |
-| Matched Scalar-C (`-fno-tree-vectorize`) | 17.75 ms | **5.60x** | 506.9 M batt-hr/s | 34,464 B | 7.23e-15 (Class A) | 3.06e-14 | 7.97e-15 |
-| Vectorized NumPy (`1,024`-wide per hour) | 41.40 ms | **13.06x** | 217.3 M batt-hr/s | — | 0.00e+00 (Oracle) | 0.00e+00 (Oracle) | 1.08e-14 |
-| Pure Python Loop *(battery dispatch only, 32-design extrap.)* | 829.74 ms | **261.9x** *(batt-only)* | 10.8 M batt-hr/s | — | — | — | — |
+| **Raw ARM64+NEON (`dist/curtailment_arm64`)** | **3.25 ms** | **1.00x (baseline)** | **2,767.0 M batt-hr/s** | **16,638 B** | **1.08e-14 (Class A)** | **1.00e-13** | **0.00e+00** |
+| Matched NEON-C (`-O3 -mcpu=native`) | 3.27 ms | **1.01x** | 2,751.3 M batt-hr/s | 34,464 B | 1.08e-14 (Class A) | 1.00e-13 | 0.00e+00 |
+| Matched Scalar-C (`-fno-tree-vectorize`) | 18.10 ms | **5.57x** | 496.9 M batt-hr/s | 34,464 B | 7.23e-15 (Class A) | 3.06e-14 | 7.97e-15 |
+| Vectorized NumPy (`1,024`-wide per hour) | 41.66 ms | **12.82x** | 215.9 M batt-hr/s | — | 0.00e+00 (Oracle) | 0.00e+00 (Oracle) | 1.08e-14 |
+| Pure Python Loop *(battery dispatch only, 32-design extrap.)* | 849.43 ms | **261.3x** *(batt-only)* | 10.6 M batt-hr/s | — | — | — | — |
 
 <p align="center">
   <img src="assets/curtailment_benchmark.png" alt="curtailment-silicon Apple M5 Max benchmark and CAISO empirical dashboard" width="100%" />
@@ -36,7 +36,7 @@ Both `dist/curtailment_arm64` and `baselines/c/curtailment_c_simd.c` implement t
 4. **4-Slot Power-of-2 Ring Buffer & 4x Unrolling (Part 2):** Part 2 evaluates 4 VRE scenarios (`2 x .2d`) simultaneously with zero accumulator spills and static ring slots (`0/32/64/96 B`) across a 4x-unrolled hourly loop.
 5. **4-Hour (`2 x .2d`) Unrolled OLS (Part 1C) & Matched Page Pre-Touch:** Both ARM64 and NEON-C pre-touch every 4096-byte page of `out_buf` and `scratch` before reading `CNTVCT_EL0`.
 
-**Why ARM64 vs Matched NEON-C converges to `1.01x`:** Once all 5 optimizations are ported fairly to `clang -O3 -mcpu=native`, both engines saturate Apple M5's 4-pipe FP64 execution roofline (`~44` FP64 NEON ops/iter on discharge, `~36` on charge -> `~97%` peak FP64 throughput on Part 3). Our hand-assembled Mach-O still edges out Clang by `~1%` overall (`1.01x` on 2024, `1.00x` on 2025, `1.036x` on 100% charge, `1.188x` on Part 1) via pipe-interleaved `fmin/fmax/fmul/fmla` scheduling, zero-cycle `movi.2d` zero idioms, and early `fcmp` branch resolution — while eliminating the entire C toolchain/libc/dyld stack in **`16,638 B`** (vs `34,464 B` for Clang).
+**Why ARM64 vs Matched NEON-C converges to `1.01x`:** Once all 5 optimizations are ported fairly to `clang -O3 -mcpu=native`, both engines saturate Apple M5's 4-pipe FP64 execution roofline (`~44` FP64 NEON ops/iter on discharge, `~36` on charge -> `~97%` peak FP64 throughput on Part 3). Our hand-assembled Mach-O still edges out Clang by `~0.6%` overall (`1.01x` on 2024, `1.01x` on 2025, `1.036x` on 100% charge, `1.188x` on Part 1) via pipe-interleaved `fmin/fmax/fmul/fmla` scheduling, zero-cycle `movi.2d #0` zero idioms (zero `eor.16b` stalls), 1-branch bottom-tested loops, and early `fcmp` branch resolution — while eliminating the entire C toolchain/libc/dyld stack in **`16,638 B`** (vs `34,464 B` for Clang).
 
 ---
 
@@ -121,13 +121,13 @@ Measured on **Apple M5 Max (`arm64`, macOS 27.3.1, Apple Clang 21.0.0)** via 15 
 
 | Panel | Workload | Raw ARM64+NEON | Matched NEON-C (`-O3 -mcpu=native`) | Matched Scalar-C (`-fno-tree-vectorize`) | Vectorized NumPy | Python Loop *(batt-only, 32-des extrap.)* | ARM64 vs NEON-C | ARM64 vs Scalar-C |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **CAISO 2024 Full Year** | `8,784h × (64 VRE + 1,024 Batt)` | **3.169 ms** (σ=0.034) | 3.202 ms (σ=0.045) | 17.745 ms (σ=0.143) | 41.396 ms | 829.74 ms | **1.01x** | **5.60x** |
-| **CAISO Jan–May 2025** | `3,624h × (64 VRE + 1,024 Batt)` | **1.280 ms** (σ=0.011) | 1.282 ms (σ=0.014) | 7.252 ms (σ=0.093) | 17.276 ms | 344.82 ms | **1.00x** | **5.67x** |
+| **CAISO 2024 Full Year** | `8,784h × (64 VRE + 1,024 Batt)` | **3.251 ms** (σ=0.014) | 3.269 ms (σ=0.010) | 18.102 ms (σ=0.070) | 41.661 ms | 849.43 ms | **1.01x** | **5.57x** |
+| **CAISO Jan–May 2025** | `3,624h × (64 VRE + 1,024 Batt)` | **1.331 ms** (σ=0.007) | 1.338 ms (σ=0.008) | 7.458 ms (σ=0.039) | 17.505 ms | 350.85 ms | **1.01x** | **5.60x** |
 
-*Live `CNTFRQ_EL0` note on Apple M5 Max / macOS 27:* Every binary reads its live hardware `CNTFRQ_EL0` and performs overflow-safe integer conversion (`(ticks/freq)*1e9 + ((ticks%freq)*1e9)/freq`). On Apple M5 / macOS 27, XNU exposes `CNTFRQ_EL0 = 24,000,000 Hz` for macOS 14.0 `LC_BUILD_VERSION` Mach-Os (`dist/curtailment_arm64`) and `1,000,000,000 Hz` (ARMv8.6 `FEAT_ECV`) for SDK-27 Clang builds (`build/curtailment_c*`). Subprocess wall-clock minus compute overhead matches across all three binaries (`2.15–2.27 ms` on 2024, `2.00–2.06 ms` on 2025), confirming exact nanosecond calibration.
+*Live `CNTFRQ_EL0` note on Apple M5 Max / macOS 27:* Every binary reads its live hardware `CNTFRQ_EL0` and performs overflow-safe integer conversion (`(ticks/freq)*1e9 + ((ticks%freq)*1e9)/freq`). On Apple M5 / macOS 27, XNU exposes `CNTFRQ_EL0 = 24,000,000 Hz` for macOS 14.0 `LC_BUILD_VERSION` Mach-Os (`dist/curtailment_arm64`) and `1,000,000,000 Hz` (ARMv8.6 `FEAT_ECV`) for SDK-27 Clang builds (`build/curtailment_c*`). Subprocess wall-clock minus compute overhead matches across all three binaries (`2.18–2.41 ms` on 2024, `2.14–2.27 ms` on 2025), confirming exact nanosecond calibration.
 
 **Shipped Binary Receipt (`data/benchmark_results.json`):**
-- `dist/curtailment_arm64`: `16,638 B` (`8,320 B` `__text` = `2,080` instructions, **`449` NEON `.2d` ops**, `104 B` `__const`, `nm -u` empty, valid `codesign -vvv`, Darwin ABI `x29` frame-pointer compliant), SHA-256 `ee472ed8847b7628761dd68b9b2dadb84b1286fb60f4b0d4e9cb065f6885eb0e`
+- `dist/curtailment_arm64`: `16,638 B` (`8,384 B` `__text` = `2,096` instructions, **`508` NEON `.2d` ops**, `0` `eor.16b` stalls, `104 B` `__const`, `nm -u` empty, valid `codesign -vvv`, Darwin ABI `x29` frame-pointer compliant), SHA-256 `73ecf4ea427f0d8412bee9f68d1fd806fcbb4fa555489456c827ee97d17dd17b`
 - Local C baseline builds (`build/curtailment_c_simd`, `build/curtailment_c`, `34,464 B` each on Apple Clang 21.0.0) are compiled locally with `-mcpu=native` during `scripts/verify.sh` Gate 2 and verified against the oracle in Gate 4 (their SHA-256 hashes are host/compiler-specific and recorded in `data/benchmark_results.json` for the benchmark host).
 
 ---
@@ -154,8 +154,8 @@ Measured on **Apple M5 Max (`arm64`, macOS 27.3.1, Apple Clang 21.0.0)** via 15 
    - *EIA-930 `Other` proxy:* Although EIA-930 added a dedicated `Battery Storage (Adjusted)` column in 2025, `CISO` continued reporting battery net generation inside `Other Fuel Sources (Adjusted)`, which bundles utility-scale storage alongside non-battery baseload generation.
 6. **Where Raw ARM64 Loses:**
    - **Portability:** `dist/curtailment_arm64` runs strictly on macOS Apple Silicon (`arm64`). For Linux/x86-64/cloud servers, use the portable `#if defined(__aarch64__)`-guarded C baselines (`baselines/c/curtailment_c*.c`).
-   - **Parity vs Matched Compiler Speed:** Once C receives the exact same algebraic SoC recurrence, 8-design NEON tiling, and AoS packing, `clang -O3 -mcpu=native` hits ~99% of raw ARM64 speed (`3.20 ms` vs `3.17 ms`) with far better portability and maintainability.
-   - **Multi-Core Scaling & Complex Optimization:** Our kernel is single-threaded (`3.17 ms`). On `100,000+` battery designs or nodal LP/MIP co-optimization, a multi-threaded C/Rust engine or a commercial MILP solver (HiGHS/Gurobi) beats a single-threaded raw Mach-O cleanly.
+   - **Parity vs Matched Compiler Speed:** Once C receives the exact same algebraic SoC recurrence, 8-design NEON tiling, and AoS packing, `clang -O3 -mcpu=native` hits ~99.4% of raw ARM64 speed (`3.27 ms` vs `3.25 ms`) with far better portability and maintainability.
+   - **Multi-Core Scaling & Complex Optimization:** Our kernel is single-threaded (`3.25 ms`). On `100,000+` battery designs or nodal LP/MIP co-optimization, a multi-threaded C/Rust engine or a commercial MILP solver (HiGHS/Gurobi) beats a single-threaded raw Mach-O cleanly.
 
 ---
 
@@ -190,13 +190,28 @@ python3 scripts/fetch_data.py --refresh
 
 ## Pure ARM64+NEON vs. Rust / C (LLVM): Does It Make Sense Here?
 
-> **Empirical Verdict (curtailment-silicon):** **No for general production (`1.01×`, statistical tie vs matched NEON-C / LLVM) — Rust / C with explicit NEON intrinsics is the pragmatic choice.** Bit-exact tie (1.01×, 3.169 vs 3.202 ms) once the 5-cycle algebraic SoC recurrence & 8-design NEON tile are ported to C; proves the 5.6× vs scalar C & 13× vs NumPy belong to the algorithm + NEON. Virtually all of the speedup over scalar C (`5.60×`) and high-level runtimes comes from algorithmic design and 128-bit NEON vectorization — both equally achievable in Rust (`std::arch::aarch64`) or C (`<arm_neon.h>`) with cross-platform portability and compile-time safety. Raw ARM64+NEON's distinct value here is the `16,638 B` zero-libc Mach-O footprint and direct instruction-level auditability.
+> **Empirical Verdict (curtailment-silicon):** **No for general production (`1.01×`, statistical tie vs matched NEON-C / LLVM) — Rust / C with explicit NEON intrinsics is the pragmatic choice.** Bit-exact tie (1.01×, 3.251 vs 3.269 ms) once the 5-cycle algebraic SoC recurrence & 8-design NEON tile are ported to C; proves the 5.57× vs scalar C & 12.8× vs NumPy belong to the algorithm + NEON. Virtually all of the speedup over scalar C (`5.57×`) and high-level runtimes comes from algorithmic design and 128-bit NEON vectorization — both equally achievable in Rust (`std::arch::aarch64`) or C (`<arm_neon.h>`) with cross-platform portability and compile-time safety. Raw ARM64+NEON's distinct value here is the `16,638 B` zero-libc Mach-O footprint and direct instruction-level auditability.
 
 | Comparison Dimension | Raw ARM64+NEON (this binary) | Matched NEON-C / LLVM (`-O3 -mcpu=native`) | Scalar-C (`-O3` no-vec) | High-Level Baseline |
 | :--- | :--- | :--- | :--- | :--- |
-| **Primary Workload** (`CAISO 2024 8,784h × (64 VRE + 1,024 Battery Designs)`) | **`3.169 ms`** (`1.00×`) | `3.202 ms` (**`1.01×`**) | `17.745 ms` (`5.60×`) | 41.40 ms (829.7 ms Py loop) (`13.1×` vs NumPy (262× Py loop)) |
-| **Binary Footprint & Imports** | **`16,638 B`**, `678` NEON/Q ops, **`0` libc/libm imports** | `34,464 B` (`clang`/LLVM; same backend as `rustc`) | ~`34–51 KiB` (`libm`) | Runtime + packages (`100+ MiB`) |
+| **Primary Workload** (`CAISO 2024 8,784h × (64 VRE + 1,024 Battery Designs)`) | **`3.251 ms`** (`1.00×`) | `3.269 ms` (**`1.01×`**) | `18.102 ms` (`5.57×`) | 41.66 ms (849.4 ms Py loop) (`12.8×` vs NumPy (261× Py loop)) |
+| **Binary Footprint & Imports** | **`16,638 B`**, `678` NEON/Q ops (`508` `.2d`, `0` `eor.16b`), **`0` libc/libm imports** | `34,464 B` (`clang`/LLVM; same backend as `rustc`) | ~`34–51 KiB` (`libm`) | Runtime + packages (`100+ MiB`) |
 | **Portability, Safety & Multi-Core** | macOS Apple Silicon only; manual ABI/register/bounds audit; single-core | Cross-platform (`arm64`/`x86_64`), memory-safe in Rust, trivial `rayon`/`pthread` | Cross-platform; compiler-checked | Cross-platform; rapid prototyping |
+
+---
+
+## Complete 66/66 Apple M5 Max Census Receipt (Dec 25, 2026)
+
+| Audit Field | Value |
+| :--- | :--- |
+| **Host & Toolchain** | Apple M5 Max (`arm64`, macOS 27.3.1, Apple Clang 21.0.0; 15 interleaved rotating-order trials after 5 warmups via `CNTVCT_EL0`) |
+| **`arm64_ms`** | `3.2508 ms` (CAISO 2024 full year, σ=0.0144 ms; CAISO Jan–May 2025: `1.3312 ms`, σ=0.0067 ms) |
+| **`fair_c_ms`** | `3.2693 ms` (matched NEON-C `-O3 -mcpu=native` strict IEEE-754 + `restrict`, σ=0.0097 ms; Jan–May 2025: `1.3383 ms`, σ=0.0075 ms) |
+| **`live_ratio`** | **`1.0057x`** (`1.01x` rounded; Jan–May 2025: `1.0053x` / `1.01x`) |
+| **`prior_ratio`** | `1.0106x` (`1.01x` rounded; prior Apple M5 Max run: `3.1687 ms` vs `3.2023 ms`) |
+| **`handicap_fixed`** | **Symmetric hygiene:** ARM64 replaced all 59 `eor.16b v,v,v` non-zeroing stalls -> `movi.2d #0` (`0` `eor.16b` left), converted 4 hot 2-branch loops (`_p1_vloop`, `_p1b_loop`, `_ols_loop4`, `_p2_hr_loop4`) to 1-branch bottom-tested loops, 64B-aligned Part 2 ring buffer + `ld1r.2d` for `nl`/`price`; C baselines added explicit `restrict` to all 32 disjoint buffer pointers (verified Apple Clang 21.0.0 emitted identical 2,680-insn binary) |
+| **`c_ffast_math_check`** | **PASS** — zero `-ffast-math` across `scripts/verify.sh` and `baselines/c/*.c` (strict IEEE-754 `-O3 -mcpu=native -Wall -Wextra -Werror`; bit-exact `0.00e+00` vs ARM64, Class A `1.08e-14` vs NumPy oracle) |
+| **`verdict`** | **`STATISTICAL_TIE` (`1.0057x`)** — true Apple M5 4-pipe FP64 roofline parity with bit-exact IEEE-754 agreement; `scripts/verify.sh` 6/6 gates PASS |
 
 *Cross-suite context (66 dual-audited Apple Silicon repos, `n = 62` algorithm-matched NEON-C baselines):* median raw ARM64+NEON vs. matched LLVM NEON-C is **`1.005×`** (IQR `[0.925×, 1.113×]`, geomean `1.025×`; `9` clear wins `>= 1.20×`, `10` modest wins `1.10×–1.19×`, `23` ties `0.95×–1.09×`, `20` LLVM wins `< 0.95×`). Across the program, **85%–95% of the speedup over Python/Stata/SciPy comes from leaving interpreted runtimes, redesigning algorithms, and writing explicit 128-bit NEON vectorization** — all of which Rust or C captures with full portability; pure raw ARM64 machine code pays off selectively in tight register-pressure, bitmask, or branchless sequential microkernels.
 
