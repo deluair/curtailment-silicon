@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Keep Python assertions active even when the caller enables optimization.
+unset PYTHONOPTIMIZE
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
